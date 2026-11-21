@@ -35,10 +35,12 @@ npx @upstash/qstash-cli dev   # local QStash, set QSTASH_URL accordingly
 
 1. Create the QStash project and copy `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` and `QSTASH_NEXT_SIGNING_KEY` per environment.
 2. Set `PUBLIC_BASE_URL`. The webhook URL is `${PUBLIC_BASE_URL}/api/webhooks/qstash`.
-3. `npm run qstash:schedules` idempotently creates the schedules:
-   - `jobs.reconcile` every 5 min
-   - `digest.tick` every 15 min (enqueues digests whose local time has arrived)
-4. Preview deployments: either disable schedules or point them at a stable preview alias. Deployment Protection needs a bypass header for QStash; see Vercel's protection-bypass docs.
+3. Set `JOB_DISPATCHER=qstash`; config refuses `inline` in preview and production.
+4. `npm run qstash:schedules` idempotently creates or updates the schedules:
+   - `jarvis-jobs-reconcile` every 5 min, with body `{"kind":"reconcile"}`
+   - (Phase 10) the digest tick
+5. For a one-off repair or a debugging session, run `npm run jobs:reconcile` against `DATABASE_URL`.
+6. Preview deployments: either disable schedules or point them at a stable preview alias. Deployment Protection needs a bypass header for QStash; see Vercel's protection-bypass docs.
 
 ## OAuth apps
 

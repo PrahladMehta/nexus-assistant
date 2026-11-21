@@ -3,7 +3,7 @@ import { loadConfig } from './config/env.js';
 import { createDb } from './db/client.js';
 import { createLogger } from './core/logging/logger.js';
 import { systemClock } from './core/time/clock.js';
-import { createApp } from './app.js';
+import { buildApplication } from './app.js';
 
 /**
  * Entry point for both Vercel (default export of the Express app) and local `npm run dev`
@@ -22,13 +22,24 @@ if (config.isVercel) {
   attachDatabasePool(pool);
 }
 
-const app = createApp({ config, db, clock: systemClock, logger });
+const { app, services } = buildApplication({ config, db, clock: systemClock, logger });
 
 if (!config.isVercel) {
   const server = app.listen(config.port, () => {
     logger.info(`Jarvis API listening on http://localhost:${config.port} (${config.appEnv})`);
   });
+  // Local inline mode only: run reconciliation periodically so delayed jobs fire.
+  // Deployed environments must use QStash (enforced by config), so there are no in-process timers there.
+  const reconcileTimer =
+    config.jobs.dispatcher === 'inline'
+      ? setInterval(() => {
+          services.reconciler
+            .run()
+            .catch((err: unknown) => logger.error({ err }, 'reconcile failed'));
+        }, 30_000)
+      : null;
   const shutdown = () => {
+    if (reconcileTimer) clearInterval(reconcileTimer);
     server.close(() => {
       void pool.end().finally(() => process.exit(0));
     });

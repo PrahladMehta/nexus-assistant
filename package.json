@@ -20,10 +20,13 @@
     "db:down": "docker compose down",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
-    "llm:smoke": "tsx --env-file=.env scripts/llm-smoke.ts"
+    "llm:smoke": "tsx --env-file=.env scripts/llm-smoke.ts",
+    "qstash:schedules": "tsx --env-file=.env scripts/qstash-schedules.ts",
+    "jobs:reconcile": "tsx --env-file=.env scripts/jobs-reconcile.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
+    "@upstash/qstash": "^2.12.2",
     "@vercel/functions": "^3.11.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",

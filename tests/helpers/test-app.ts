@@ -1,10 +1,11 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { createApp } from '../../src/app.js';
+import { buildApplication, type AppDeps, type Services } from '../../src/app.js';
 import { loadConfig, type Config } from '../../src/config/env.js';
 import { createDb, type Database } from '../../src/db/client.js';
 import { createLogger } from '../../src/core/logging/logger.js';
 import { FakeClock } from '../../src/core/time/clock.js';
+import { RecordingDispatcher } from '../../src/modules/jobs/dispatcher.js';
 import { assertTestDatabase, truncateAll } from './db.js';
 
 export interface TestContext {
@@ -12,26 +13,43 @@ export interface TestContext {
   db: Database;
   clock: FakeClock;
   config: Config;
+  services: Services;
+  dispatcher: RecordingDispatcher;
   reset(): Promise<void>;
   close(): Promise<void>;
 }
 
 /** One app + pool per test file; call reset() in beforeEach and close() in afterAll. */
-export function createTestContext(mutate?: (config: Config) => void): TestContext {
+export function createTestContext(
+  mutate?: (config: Config) => void,
+  overrides: Partial<Pick<AppDeps, 'webhookVerifier' | 'processorOptions'>> = {},
+): TestContext {
   const config = loadConfig();
   mutate?.(config);
   assertTestDatabase(config.database.url);
   const handle = createDb({ url: config.database.url, poolMax: config.database.poolMax });
   const clock = new FakeClock();
   const logger = createLogger({ level: 'silent' });
-  const app = createApp({ config, db: handle.db, clock, logger });
+  const dispatcher = new RecordingDispatcher();
+  const { app, services } = buildApplication({
+    config,
+    db: handle.db,
+    clock,
+    logger,
+    dispatcher,
+    ...overrides,
+  });
   return {
     app,
     db: handle.db,
     clock,
     config,
+    services,
+    dispatcher,
     reset: async () => {
       clock.set('2026-01-15T09:00:00.000Z');
+      dispatcher.items.length = 0;
+      dispatcher.failNext = 0;
       await truncateAll(handle.db);
     },
     close: () => handle.close(),

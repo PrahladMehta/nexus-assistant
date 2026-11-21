@@ -46,6 +46,12 @@ const EnvSchema = z.object({
   GEMINI_PLANNER_MODEL: z.string().min(1).default('gemini-2.5-pro'),
   GEMINI_FAST_MODEL: z.string().min(1).default('gemini-2.5-flash'),
 
+  JOB_DISPATCHER: z.enum(['inline', 'qstash']).default('inline'),
+  QSTASH_URL: z.url().default('https://qstash.upstash.io'),
+  QSTASH_TOKEN: z.string().optional(),
+  QSTASH_CURRENT_SIGNING_KEY: z.string().optional(),
+  QSTASH_NEXT_SIGNING_KEY: z.string().optional(),
+
   // Present only on Vercel
   VERCEL: z.string().optional(),
   VERCEL_ENV: z.enum(['production', 'preview', 'development']).optional(),
@@ -111,6 +117,44 @@ function buildLlmConfig(env: Env): LlmConfig {
   }
 }
 
+export type JobsConfig = {
+  webhookUrl: string;
+  signingKeys: { current: string; next: string } | null;
+} & ({ dispatcher: 'inline' } | { dispatcher: 'qstash'; qstash: { url: string; token: string } });
+
+function buildJobsConfig(env: Env, publicBaseUrl: string): JobsConfig {
+  const webhookUrl = `${publicBaseUrl}/api/webhooks/qstash`;
+  const problems: string[] = [];
+  const deployed = env.APP_ENV === 'preview' || env.APP_ENV === 'production';
+  const hasKeys = Boolean(env.QSTASH_CURRENT_SIGNING_KEY && env.QSTASH_NEXT_SIGNING_KEY);
+  if (deployed && env.JOB_DISPATCHER !== 'qstash') {
+    problems.push('JOB_DISPATCHER must be qstash in deployed environments (no in-process timers)');
+  }
+  if (env.JOB_DISPATCHER === 'qstash') {
+    if (!env.QSTASH_TOKEN) problems.push('QSTASH_TOKEN is required when JOB_DISPATCHER=qstash');
+    if (!hasKeys) {
+      problems.push(
+        'QSTASH_CURRENT_SIGNING_KEY and QSTASH_NEXT_SIGNING_KEY are required when JOB_DISPATCHER=qstash',
+      );
+    }
+  }
+  if (problems.length) {
+    const list = problems.map((p) => `  - ${p}`).join('\n');
+    throw new Error(`Invalid environment configuration:\n${list}`);
+  }
+  const signingKeys = hasKeys
+    ? { current: env.QSTASH_CURRENT_SIGNING_KEY!, next: env.QSTASH_NEXT_SIGNING_KEY! }
+    : null;
+  return env.JOB_DISPATCHER === 'qstash'
+    ? {
+        dispatcher: 'qstash',
+        webhookUrl,
+        signingKeys,
+        qstash: { url: env.QSTASH_URL, token: env.QSTASH_TOKEN! },
+      }
+    : { dispatcher: 'inline', webhookUrl, signingKeys };
+}
+
 export interface Config {
   nodeEnv: Env['NODE_ENV'];
   appEnv: Env['APP_ENV'];
@@ -122,6 +166,7 @@ export interface Config {
   isVercel: boolean;
   database: { url: string; poolMax: number };
   llm: LlmConfig;
+  jobs: JobsConfig;
   auth: {
     absoluteTtlMs: number;
     idleTtlMs: number;
@@ -197,6 +242,7 @@ export function buildConfig(env: Env): Config {
     isVercel,
     database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX },
     llm: buildLlmConfig(env),
+    jobs: buildJobsConfig(env, env.PUBLIC_BASE_URL.replace(/\/$/, '')),
     auth: {
       absoluteTtlMs: env.SESSION_ABSOLUTE_TTL_DAYS * DAY_MS,
       idleTtlMs: env.SESSION_IDLE_TTL_DAYS * DAY_MS,

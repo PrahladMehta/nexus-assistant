@@ -44,6 +44,10 @@ describe('config', () => {
       DATABASE_URL: 'postgres://u:p@ep-x.neon.tech/db',
       VERCEL: '1',
       VERCEL_ENV: 'production',
+      JOB_DISPATCHER: 'qstash',
+      QSTASH_TOKEN: 't',
+      QSTASH_CURRENT_SIGNING_KEY: 'c',
+      QSTASH_NEXT_SIGNING_KEY: 'n',
     });
     expect(config.auth.cookieName).toBe('__Host-sid');
     expect(config.auth.cookieSecure).toBe(true);

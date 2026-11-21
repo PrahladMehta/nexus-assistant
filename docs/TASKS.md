@@ -46,14 +46,16 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Tests (129 passing) + phase report
 
 ## Phase 3 — Background infrastructure
-- [ ] Migration: outbox_events, scheduled_jobs, workflow_runs
-- [ ] Outbox repository (enqueue in tx, claim SKIP LOCKED, complete, fail/backoff, dead letter)
-- [ ] Dispatcher: QStash + Inline; post-commit flush
-- [ ] `/api/webhooks/qstash` with raw-body signature verification + handler registry
-- [ ] Scheduled jobs with versioning
-- [ ] Reconciliation job (stale recovery, re-dispatch, overdue jobs, cleanup)
-- [ ] `qstash:schedules` script
-- [ ] Tests + phase report
+- [x] Migration: outbox_events (+ dispatch_count), scheduled_jobs, workflow_runs
+- [x] Outbox repository (enqueue in tx, claim SKIP LOCKED, complete, retry/backoff, dead letter, stale recovery)
+- [x] Dispatchers: QStash (dedup id, notBefore, retries), Inline (local), Recording (tests); post-commit flush
+- [x] Event processor (handler registry, payload validation, timeouts, PermanentJobError, onDead + audit)
+- [x] `/api/webhooks/qstash` with raw-body signature verification (current + next key) + audit of bad signatures
+- [x] Scheduled jobs with versioning (reschedule/cancel make old deliveries stale), recurring jobs, workflow_runs
+- [x] Reconciliation (stale leases, undispatched, lost deliveries, overdue jobs, purges)
+- [x] `qstash:schedules` and `jobs:reconcile` scripts; `system.ping` probe
+- [ ] Live round trip through real QStash — needs QSTASH_TOKEN + signing keys and a public URL (user action)
+- [x] Tests (164 passing) + phase report
 
 ## Phase 4 — Agent harness
 - [ ] Migration: agent_runs, agent_steps, tool_calls, approvals

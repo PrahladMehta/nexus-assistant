@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
+import { Client as QStashClient } from '@upstash/qstash';
 import type { Config } from './config/env.js';
 import type { Database } from './db/client.js';
 import type { Clock } from './core/time/clock.js';
@@ -16,6 +17,7 @@ import {
   hashKeyPart,
   rateLimitMiddleware,
 } from './core/security/rate-limiter.js';
+import { AuditService } from './modules/audit/audit.service.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { requireAuth } from './modules/auth/auth.middleware.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
@@ -26,12 +28,43 @@ import { settingsRoutes } from './modules/settings/settings.routes.js';
 import { ConversationsService } from './modules/conversations/conversations.service.js';
 import { conversationsRoutes } from './modules/conversations/conversations.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import { InlineDispatcher, QStashDispatcher, type Dispatcher } from './modules/jobs/dispatcher.js';
+import { HandlerRegistry } from './modules/jobs/handler-registry.js';
+import { OutboxService } from './modules/jobs/outbox.service.js';
+import { EventProcessor, type EventProcessorOptions } from './modules/jobs/event-processor.js';
+import { ScheduledJobsService } from './modules/jobs/scheduled-jobs.service.js';
+import { ReconciliationService } from './modules/jobs/reconciliation.service.js';
+import {
+  DisabledWebhookVerifier,
+  QStashWebhookVerifier,
+  type WebhookVerifier,
+} from './modules/jobs/webhook-verifier.js';
+import { webhooksRoutes } from './modules/jobs/webhooks.routes.js';
+import { systemPingEventHandler, systemPingJobType } from './modules/jobs/system.handlers.js';
 
 export interface AppDeps {
   config: Config;
   db: Database;
   clock: Clock;
   logger: Logger;
+  /** Overrides for tests. */
+  dispatcher?: Dispatcher;
+  webhookVerifier?: WebhookVerifier;
+  processorOptions?: Partial<EventProcessorOptions>;
+}
+
+export interface Services {
+  audit: AuditService;
+  auth: AuthService;
+  users: UsersService;
+  settings: SettingsService;
+  conversations: ConversationsService;
+  registry: HandlerRegistry;
+  dispatcher: Dispatcher;
+  outbox: OutboxService;
+  processor: EventProcessor;
+  scheduledJobs: ScheduledJobsService;
+  reconciler: ReconciliationService;
 }
 
 const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
@@ -41,9 +74,61 @@ function emailOf(req: Request): string {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
 }
 
-/** Composition root. Everything external is injected so tests can substitute it. */
-export function createApp(deps: AppDeps): Express {
+function createDispatcher(deps: AppDeps): Dispatcher {
+  if (deps.dispatcher) return deps.dispatcher;
+  const { jobs } = deps.config;
+  if (jobs.dispatcher === 'qstash') {
+    const client = new QStashClient({ token: jobs.qstash.token, baseUrl: jobs.qstash.url });
+    return new QStashDispatcher(client, jobs.webhookUrl, deps.clock);
+  }
+  return new InlineDispatcher(deps.clock, (err, id) =>
+    deps.logger.error({ err, eventId: id }, 'inline event processing failed'),
+  );
+}
+
+function createWebhookVerifier(deps: AppDeps): WebhookVerifier {
+  if (deps.webhookVerifier) return deps.webhookVerifier;
+  const { jobs } = deps.config;
+  return jobs.signingKeys
+    ? new QStashWebhookVerifier(jobs.signingKeys, jobs.webhookUrl)
+    : new DisabledWebhookVerifier();
+}
+
+/** Composition root: wires every service. Everything external is injected for tests. */
+export function buildServices(deps: AppDeps): Services {
+  const { db, clock, logger } = deps;
+  const registry = new HandlerRegistry();
+  const dispatcher = createDispatcher(deps);
+  const outbox = new OutboxService(db, dispatcher, clock, logger);
+  const processor = new EventProcessor(db, clock, logger, registry, outbox, deps.processorOptions);
+  const scheduledJobs = new ScheduledJobsService(db, clock, outbox, registry);
+  const reconciler = new ReconciliationService(db, clock, logger, outbox, scheduledJobs);
+
+  registry
+    .registerEvent(scheduledJobs.eventHandler())
+    .registerEvent(systemPingEventHandler(db, clock))
+    .registerJobType(systemPingJobType);
+
+  if (dispatcher instanceof InlineDispatcher) dispatcher.attach((id) => processor.process(id));
+
+  return {
+    audit: new AuditService(db),
+    auth: new AuthService(db, clock, deps.config.auth),
+    users: new UsersService(db, clock),
+    settings: new SettingsService(db, clock),
+    conversations: new ConversationsService(db, clock),
+    registry,
+    dispatcher,
+    outbox,
+    processor,
+    scheduledJobs,
+    reconciler,
+  };
+}
+
+export function buildApplication(deps: AppDeps): { app: Express; services: Services } {
   const { config, db, clock, logger } = deps;
+  const services = buildServices(deps);
   const app = express();
 
   app.disable('x-powered-by');
@@ -77,6 +162,19 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
   app.use(helmet());
+
+  // Webhooks: server-to-server, signature-verified over the RAW body — mounted before
+  // CORS/origin checks and the JSON parser.
+  app.use(
+    '/api/webhooks',
+    webhooksRoutes({
+      verifier: createWebhookVerifier(deps),
+      processor: services.processor,
+      reconciler: services.reconciler,
+      audit: services.audit,
+    }),
+  );
+
   const allowedOrigins = [...config.corsOrigins, config.publicBaseUrl];
   app.use(
     cors({
@@ -93,19 +191,13 @@ export function createApp(deps: AppDeps): Express {
     }),
   );
   app.use(originCheck(allowedOrigins));
-  // NOTE: /api/webhooks/* (Phase 3) must be mounted before this parser — it needs the raw body.
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
 
-  // ── Services ────────────────────────────────────────────────────
+  // ── Guards ──────────────────────────────────────────────────────
   const limiter = new RateLimiter(db, clock);
-  const auth = new AuthService(db, clock, config.auth);
-  const users = new UsersService(db, clock);
-  const settings = new SettingsService(db, clock);
-  const conversations = new ConversationsService(db, clock);
-
   const rl = config.rateLimits;
-  const authGuard = requireAuth(auth, config.auth);
+  const authGuard = requireAuth(services.auth, config.auth);
   const apiRateLimit = rateLimitMiddleware(
     limiter,
     'api:user',
@@ -121,8 +213,8 @@ export function createApp(deps: AppDeps): Express {
   api.use(
     '/auth',
     authRoutes({
-      auth,
-      users,
+      auth: services.auth,
+      users: services.users,
       config: config.auth,
       requireAuth: authGuard,
       apiRateLimit,
@@ -145,13 +237,17 @@ export function createApp(deps: AppDeps): Express {
       ),
     }),
   );
-  api.use('/users', usersRoutes({ users, guards }));
-  api.use('/settings', settingsRoutes({ settings, guards }));
-  api.use('/conversations', conversationsRoutes({ conversations, guards }));
+  api.use('/users', usersRoutes({ users: services.users, guards }));
+  api.use('/settings', settingsRoutes({ settings: services.settings, guards }));
+  api.use('/conversations', conversationsRoutes({ conversations: services.conversations, guards }));
 
   app.use('/api', api);
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
 
-  return app;
+  return { app, services };
+}
+
+export function createApp(deps: AppDeps): Express {
+  return buildApplication(deps).app;
 }

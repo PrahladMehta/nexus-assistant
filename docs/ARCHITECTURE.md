@@ -171,7 +171,9 @@ service tx ──► INSERT business rows + INSERT outbox_events  (atomic)
   - resets `processing` events whose lease expired (stale recovery);
   - finds `scheduled_jobs` past `run_at` + grace that have not completed, and re-dispatches them (delivery verification);
   - expires stale approvals and stuck agent-run leases.
-- **Local dev / tests:** `InlineDispatcher` calls handlers in-process. Locally you can instead run the QStash dev server (`npx @upstash/qstash-cli dev`).
+- **Local dev:** `InlineDispatcher` processes due events in-process right after commit. The dev server runs reconciliation every 30 s so delayed jobs fire. Config refuses the inline dispatcher in preview and production. Alternatively, run the QStash dev server (`npx @upstash/qstash-cli dev`) with `JOB_DISPATCHER=qstash`.
+- **Tests:** `RecordingDispatcher` records deliveries, and the test drives `EventProcessor.process(id)` with a fake clock.
+- **Replay:** a valid signature can be replayed for about 5 minutes. This is harmless because every handler is idempotent and re-reads state.
 - **Scheduled work** (reminders, digests) lives in `scheduled_jobs`. Delivery uses an outbox event with `available_at = run_at`, published with QStash `notBefore`. Rescheduling bumps `scheduled_jobs.version`; a message carrying an old version is acknowledged and ignored.
 
 ## 8. Integrations

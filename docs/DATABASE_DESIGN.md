@@ -100,7 +100,8 @@ Index `(conversation_id, created_at, id)`.
 | payload | jsonb | |
 | idempotency_key | text unique | prevents duplicate events for the same logical action |
 | status | enum (pending, dispatched, processing, completed, failed, dead) | |
-| attempts / max_attempts | int / int default 8 | |
+| attempts / max_attempts | int / int default 8 | attempts is incremented on claim |
+| dispatch_count | int | part of the QStash dedup id `evt-<id>-<n>`: a lost publish retried with the same n is dropped by QStash, while a deliberate re-dispatch (n+1) is delivered |
 | available_at | timestamptz | earliest processing time (delays, backoff) |
 | locked_by / locked_until | text / timestamptz | claim lease |
 | dispatched_at, processed_at | timestamptz | |
@@ -118,18 +119,18 @@ WHERE id IN (
   FOR UPDATE SKIP LOCKED)
 RETURNING *;
 ```
-If no row comes back, the event is already completed, claimed by another invocation, or not yet due. The webhook acknowledges with 200 (no-op), or returns 409/429 for "not yet due" so QStash retries.
+If no row comes back, the event is already completed or dead, is claimed by another invocation, or is not yet due. The webhook acknowledges with 200 in every case. An early delivery is re-dispatched for its `available_at`. Handler failures are recorded on the event, which schedules its own retry; only infrastructure errors return 5xx so QStash retries.
 
 **scheduled_jobs**
-`id, user_id null, job_type text, payload jsonb, run_at timestamptz, status enum(scheduled, dispatched,
-running, completed, cancelled, failed, dead), version int default 1, attempts, max_attempts,
-dedupe_key text unique, qstash_message_id text, locked_until, last_error jsonb, completed_at,
-created_at, updated_at`.
-Index partial `(run_at) WHERE status IN ('scheduled','dispatched','failed')`.
+`id, user_id null, job_type text, payload jsonb, run_at timestamptz, status enum(scheduled, running,
+completed, cancelled, failed, dead), version int default 1, attempts, dedupe_key text unique,
+last_error jsonb, completed_at, created_at, updated_at`.
+Index partial `(run_at) WHERE status IN ('scheduled','running','failed')`.
+Delivery is an outbox event `scheduled_job.run` with payload `{jobId, version}` and idempotency key `sj:<id>:v<version>`. Reschedule or cancel bumps `version`, so older deliveries are ignored. A recurring job returns `nextRunAt` and is rescheduled under the same `dedupe_key`.
 
 **workflow_runs** (non-agent workflows: digest, reconciliation, URL ingestion)
-`id, user_id null, workflow_type text, trigger enum(schedule, agent, api, system), status,
-input jsonb, output jsonb, error jsonb, scheduled_job_id uuid null, started_at, completed_at, created_at`.
+`id, user_id null, workflow_type text, trigger enum(schedule, agent, api, system), status enum(running, completed, failed),
+input jsonb, output jsonb, error jsonb, scheduled_job_id uuid null, outbox_event_id uuid null, started_at, completed_at`.
 
 ### Phase 4 — agent harness
 
