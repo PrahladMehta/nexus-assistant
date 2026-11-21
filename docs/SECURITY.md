@@ -64,7 +64,12 @@
 ## 8. Webhooks & OAuth
 
 - QStash: `Receiver.verify({ signature, body: rawBody, url })` using current + next signing keys. The route uses `express.raw()`. Invalid signatures get 401 and are audit-logged.
-- OAuth: hashed one-time `state` (10 min TTL), PKCE S256, redirect URIs from env (exact match), and requested scopes recorded. The callback verifies that the state belongs to the logged-in user.
+- OAuth: one-time `state` stored only as a SHA-256 hash (10 min TTL), with PKCE S256 for providers that support it (Notion does not). Redirect URIs are derived from `PUBLIC_BASE_URL`.
+  - The callback requires a session, and the state must belong to that same user; this prevents connecting an attacker's account to a victim's session.
+  - `returnTo` must be an allowed application origin.
+  - Code exchange and refresh errors are logged without response bodies.
+  - Concurrent refreshes are serialised with a row lock.
+  - A rejected refresh marks the connection `error`, which prompts the user to reconnect.
 
 ## 9. Rate limiting
 

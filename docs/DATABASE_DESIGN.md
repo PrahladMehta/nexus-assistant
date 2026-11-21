@@ -228,12 +228,14 @@ skipped_stale, completed), occurrence_at timestamptz, channel text, details json
 **integrations**
 `id, user_id, provider enum(notion, google), status enum(active, revoked, error), scopes text[],
 external_account_id text, external_account_label text, access_token_enc bytea, refresh_token_enc bytea,
-token_key_version int, token_expires_at, metadata jsonb, last_error jsonb, connected_at, last_refreshed_at, updated_at`.
+token_key_version text, token_expires_at, metadata jsonb (workspace info, `defaultParentPageId`), last_error jsonb,
+connected_at, last_refreshed_at, updated_at`.
+Tokens are AES-256-GCM encrypted with associated data `userId:provider:access|refresh`. Disconnecting sets status `revoked` and nulls both ciphertexts.
 Unique `(user_id, provider)`.
 
 **oauth_states**
-`id, user_id, provider, state_hash bytea unique, code_verifier_enc bytea, redirect_after text,
-expires_at, consumed_at, created_at`. Consumption uses a conditional update (one-time use).
+`id, user_id, provider, state_hash bytea unique (SHA-256 of the state), code_verifier_enc bytea, key_version text,
+return_to text, expires_at (10 min), consumed_at, created_at`. Consumption is a conditional update (one-time use), and the callback also requires the session user to equal `user_id`.
 
 ### Phase 10 — memory & knowledge
 

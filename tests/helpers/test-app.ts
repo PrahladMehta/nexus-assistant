@@ -22,7 +22,9 @@ export interface TestContext {
 /** One app + pool per test file; call reset() in beforeEach and close() in afterAll. */
 export function createTestContext(
   mutate?: (config: Config) => void,
-  overrides: Partial<Pick<AppDeps, 'webhookVerifier' | 'processorOptions' | 'llm'>> = {},
+  overrides: Partial<
+    Pick<AppDeps, 'webhookVerifier' | 'processorOptions' | 'llm' | 'fetchFn' | 'webFetcher'>
+  > = {},
 ): TestContext {
   const config = loadConfig();
   mutate?.(config);

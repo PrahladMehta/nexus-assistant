@@ -57,6 +57,13 @@
       "when": 1795295387851,
       "tag": "0007_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795296090547,
+      "tag": "0008_integrations",
+      "breakpoints": true
     }
   ]
 }

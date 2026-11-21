@@ -52,6 +52,12 @@ const EnvSchema = z.object({
   QSTASH_CURRENT_SIGNING_KEY: z.string().optional(),
   QSTASH_NEXT_SIGNING_KEY: z.string().optional(),
 
+  ENCRYPTION_KEYS: z.string().min(1, 'ENCRYPTION_KEYS is required (see .env.example)'),
+  ENCRYPTION_KEY_CURRENT: z.string().min(1).default('v1'),
+  NOTION_CLIENT_ID: z.string().optional(),
+  NOTION_CLIENT_SECRET: z.string().optional(),
+  NOTION_API_BASE_URL: z.url().default('https://api.notion.com/v1'),
+
   AGENT_MAX_PLAN_ITERATIONS: z.coerce.number().int().min(1).max(20).default(5),
   AGENT_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(100).default(20),
   AGENT_MAX_STEPS_PER_PLAN: z.coerce.number().int().min(1).max(20).default(10),
@@ -196,6 +202,12 @@ export interface Config {
   llm: LlmConfig;
   jobs: JobsConfig;
   agent: AgentConfig;
+  encryption: { keys: string; current: string };
+  integrations: {
+    notion: { clientId: string; clientSecret: string; apiBaseUrl: string } | null;
+    /** OAuth redirect URI per provider: <callbackBaseUrl>/<provider>/callback */
+    callbackBaseUrl: string;
+  };
   auth: {
     absoluteTtlMs: number;
     idleTtlMs: number;
@@ -273,6 +285,18 @@ export function buildConfig(env: Env): Config {
     database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX },
     llm: buildLlmConfig(env),
     jobs: buildJobsConfig(env, env.PUBLIC_BASE_URL.replace(/\/$/, '')),
+    encryption: { keys: env.ENCRYPTION_KEYS, current: env.ENCRYPTION_KEY_CURRENT },
+    integrations: {
+      notion:
+        env.NOTION_CLIENT_ID && env.NOTION_CLIENT_SECRET
+          ? {
+              clientId: env.NOTION_CLIENT_ID,
+              clientSecret: env.NOTION_CLIENT_SECRET,
+              apiBaseUrl: env.NOTION_API_BASE_URL,
+            }
+          : null,
+      callbackBaseUrl: `${env.PUBLIC_BASE_URL.replace(/\/$/, '')}/api/integrations`,
+    },
     agent: {
       maxPlanIterations: env.AGENT_MAX_PLAN_ITERATIONS,
       maxToolCalls: env.AGENT_MAX_TOOL_CALLS,

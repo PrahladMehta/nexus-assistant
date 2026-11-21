@@ -204,6 +204,7 @@ describe('LLM config', () => {
     APP_ENV: 'local',
     PUBLIC_BASE_URL: 'http://localhost:3000',
     DATABASE_URL: 'postgres://u:p@localhost/db',
+    ENCRYPTION_KEYS: 'v1:dGVzdC1vbmx5LWtleS1ub3QtZm9yLXByb2R1Y3Rpb24=',
   };
 
   it('defaults to Ollama with role-mapped models', () => {

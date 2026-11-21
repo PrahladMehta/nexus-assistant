@@ -5,6 +5,8 @@ import type { RequestContext } from '../../../core/http/request-context.js';
 import type { ConversationsService } from '../../conversations/conversations.service.js';
 import type { ExpensesService } from '../../expenses/expenses.service.js';
 import type { RemindersService } from '../../reminders/reminders.service.js';
+import type { NotionService } from '../../notion/notion.service.js';
+import type { WebReader } from '../../web/web-reader.js';
 import type { UserSettings } from '../../settings/settings.types.js';
 import type { LlmClient } from '../llm/client.js';
 
@@ -26,6 +28,8 @@ export interface ToolServices {
   conversations: ConversationsService;
   expenses: ExpensesService;
   reminders: RemindersService;
+  notion: NotionService;
+  web: WebReader;
 }
 
 export interface ToolContext {

@@ -55,6 +55,14 @@ import { expenseTools } from './modules/expenses/expenses.tools.js';
 import { RemindersService } from './modules/reminders/reminders.service.js';
 import { remindersRoutes } from './modules/reminders/reminders.routes.js';
 import { reminderTools } from './modules/reminders/reminders.tools.js';
+import { SecretBox, parseKeyring } from './core/security/crypto.js';
+import { SafeFetcher } from './core/security/safe-fetch.js';
+import { IntegrationsService } from './modules/integrations/integrations.service.js';
+import { integrationsRoutes } from './modules/integrations/integrations.routes.js';
+import { notionProvider } from './modules/integrations/oauth-providers.js';
+import { NotionService } from './modules/notion/notion.service.js';
+import { notionTools, webReadTool } from './modules/notion/notion.tools.js';
+import { WebReader } from './modules/web/web-reader.js';
 
 export interface AppDeps {
   config: Config;
@@ -66,6 +74,10 @@ export interface AppDeps {
   webhookVerifier?: WebhookVerifier;
   processorOptions?: Partial<EventProcessorOptions>;
   llm?: LlmClient;
+  /** HTTP client for provider APIs (OAuth token endpoints, Notion). */
+  fetchFn?: typeof fetch;
+  /** SSRF-safe fetcher for user-supplied URLs. */
+  webFetcher?: SafeFetcher;
 }
 
 export interface Services {
@@ -86,6 +98,9 @@ export interface Services {
   agent: AgentService;
   expenses: ExpensesService;
   reminders: RemindersService;
+  integrations: IntegrationsService;
+  notion: NotionService;
+  web: WebReader;
 }
 
 const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
@@ -152,8 +167,27 @@ export function buildServices(deps: AppDeps): Services {
   registry.registerJobType(reminders.jobType());
   for (const tool of reminderTools) tools.register(tool);
 
-  // No integrations exist yet (Phase 7 adds OAuth connections).
-  const connectedIntegrations = async (): Promise<ReadonlySet<IntegrationProvider>> => new Set();
+  const box = new SecretBox(
+    parseKeyring(deps.config.encryption.keys, deps.config.encryption.current),
+  );
+  const integrations = new IntegrationsService(db, clock, logger, box, {
+    callbackBaseUrl: deps.config.integrations.callbackBaseUrl,
+    allowedReturnOrigins: [...deps.config.corsOrigins, deps.config.publicBaseUrl].map(
+      (o) => new URL(o).origin,
+    ),
+    fetchFn: deps.fetchFn,
+  });
+  if (deps.config.integrations.notion)
+    integrations.registerProvider(notionProvider(deps.config.integrations.notion));
+  const notion = new NotionService(integrations, logger, {
+    baseUrl: deps.config.integrations.notion?.apiBaseUrl ?? 'https://api.notion.com/v1',
+    fetchFn: deps.fetchFn,
+  });
+  const web = new WebReader(deps.webFetcher ?? new SafeFetcher(), llm);
+  for (const tool of notionTools) tools.register(tool);
+  tools.register(webReadTool);
+  const connectedIntegrations = (userId: string): Promise<ReadonlySet<IntegrationProvider>> =>
+    integrations.connected(userId);
   const runner = new AgentRunner({
     db,
     clock,
@@ -163,7 +197,7 @@ export function buildServices(deps: AppDeps): Services {
     settings,
     conversations,
     outbox,
-    toolServices: { conversations, expenses, reminders },
+    toolServices: { conversations, expenses, reminders, notion, web },
     config: deps.config.agent,
     connectedIntegrations,
   });
@@ -197,6 +231,9 @@ export function buildServices(deps: AppDeps): Services {
     agent,
     expenses,
     reminders,
+    integrations,
+    notion,
+    web,
   };
 }
 
@@ -332,6 +369,7 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
   api.use('/approvals', approvalsRoutes({ agent: services.agent, guards }));
   api.use('/expenses', expensesRoutes({ expenses: services.expenses, guards }));
   api.use('/reminders', remindersRoutes({ reminders: services.reminders, guards }));
+  api.use('/integrations', integrationsRoutes({ integrations: services.integrations, guards }));
 
   app.use('/api', api);
   app.use(notFoundHandler);

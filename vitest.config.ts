@@ -19,6 +19,9 @@ export default defineConfig({
       DATABASE_URL: TEST_DATABASE_URL,
       TEST_DATABASE_URL,
       DATABASE_POOL_MAX: '5',
+      // Fixed test-only key (never used outside tests).
+      ENCRYPTION_KEYS: 'v1:dGVzdC1vbmx5LWtleS1ub3QtZm9yLXByb2R1Y3Rpb24=',
+      ENCRYPTION_KEY_CURRENT: 'v1',
     },
   },
 });

@@ -43,7 +43,10 @@ npx @upstash/qstash-cli dev   # local QStash, set QSTASH_URL accordingly
 
 ## OAuth apps
 
-- **Notion:** public integration; redirect `${PUBLIC_BASE_URL}/api/integrations/notion/callback`.
+- **Notion:** public integration with redirect `${PUBLIC_BASE_URL}/api/integrations/notion/callback`. Set `NOTION_CLIENT_ID` and `NOTION_CLIENT_SECRET`. Without them the Notion tools stay hidden and `/connect` returns 503.
+- **Encryption keys:** `ENCRYPTION_KEYS=v1:<base64 32 bytes>` with `ENCRYPTION_KEY_CURRENT=v1`, using different keys per environment.
+  - To rotate, add `v2:…` and set `ENCRYPTION_KEY_CURRENT=v2`. Tokens are re-encrypted lazily on next use.
+  - Keep `v1` until every row has been rotated.
 - **Google:** OAuth client (Web). Scopes: `gmail.readonly`, `gmail.compose`, `gmail.send`, `calendar.events`, `calendar.readonly`, `openid email`. Redirect `${PUBLIC_BASE_URL}/api/integrations/google/callback`. Sensitive scopes need Google verification before a public launch; personal use works in Testing mode with listed test users.
 
 ## Observability

@@ -95,12 +95,17 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Phase report
 
 ## Phase 7 — Integrations + Notion + URL reading
-- [ ] Migration: integrations, oauth_states
-- [ ] OAuth framework, token vault (AES-GCM, rotation), integrations routes
-- [ ] safeFetch (SSRF) + readability extraction + quarantined summariser + taint
-- [ ] Notion client + 6 tools
-- [ ] Tests (OAuth, SSRF, crypto, Notion) + workflows #3, #4
-- [ ] Phase report
+- [x] Migration: integrations, oauth_states
+- [x] AES-256-GCM SecretBox with versioned keys + owner-bound associated data; lazy re-encryption on rotation
+- [x] OAuth framework: hashed one-time state bound to the session user, PKCE support, returnTo allowlist, code exchange, locked refresh, disconnect/revoke, settings (default Notion parent)
+- [x] /api/integrations endpoints (list, connect, callback, patch, delete)
+- [x] safeFetch: DNS check of every address, IP pinning, re-validated redirects, size/time/content-type limits, IPv4-mapped IPv6
+- [x] Readability extraction + quarantined (tool-less) summariser; run tainting
+- [x] Notion client (Markdown ⇄ blocks, 2000-char/100-block limits, error mapping, 401 → reconnect)
+- [x] Tools: notion.searchPages, readPage, createPage, updatePage (trash = confirm), appendContent, saveUrlSummary; web.read
+- [x] Tests: 334 passing, incl. workflows #3 (Notion note) and #4 (URL → summary → Notion)
+- [ ] Live Notion connection — needs NOTION_CLIENT_ID/SECRET and a public redirect URL (user action)
+- [x] Phase report
 
 ## Phase 8 — Gmail
 - [ ] Google OAuth provider, incremental scopes
