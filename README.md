@@ -4,7 +4,7 @@ Node.js + Express 5 + TypeScript + PostgreSQL (Neon) + Drizzle backend with a
 custom AI agent harness, a tool registry, a policy/approval engine and a
 transactional outbox (QStash delivery).
 
-Status: **Phase 7 complete** (foundation, auth, conversations, LLM layer, outbox + scheduled jobs, agent harness, expenses, reminders, integrations + Notion + web reading). See [docs/TASKS.md](docs/TASKS.md).
+Status: **Phase 8 complete** (foundation, auth, conversations, LLM layer, outbox + scheduled jobs, agent harness, expenses, reminders, integrations + Notion + web reading, Gmail). See [docs/TASKS.md](docs/TASKS.md).
 
 ## Quick start
 

@@ -59,10 +59,14 @@ import { SecretBox, parseKeyring } from './core/security/crypto.js';
 import { SafeFetcher } from './core/security/safe-fetch.js';
 import { IntegrationsService } from './modules/integrations/integrations.service.js';
 import { integrationsRoutes } from './modules/integrations/integrations.routes.js';
-import { notionProvider } from './modules/integrations/oauth-providers.js';
+import { googleProvider, notionProvider } from './modules/integrations/oauth-providers.js';
 import { NotionService } from './modules/notion/notion.service.js';
 import { notionTools, webReadTool } from './modules/notion/notion.tools.js';
 import { WebReader } from './modules/web/web-reader.js';
+import { GmailService } from './modules/gmail/gmail.service.js';
+import { gmailTools } from './modules/gmail/gmail.tools.js';
+import { ValidationError } from './core/errors/app-error.js';
+import { DateTime } from 'luxon';
 
 export interface AppDeps {
   config: Config;
@@ -78,6 +82,8 @@ export interface AppDeps {
   fetchFn?: typeof fetch;
   /** SSRF-safe fetcher for user-supplied URLs. */
   webFetcher?: SafeFetcher;
+  /** Gmail Message-ID lookup back-off (tests shorten it). */
+  gmailLookupDelaysMs?: number[];
 }
 
 export interface Services {
@@ -101,6 +107,7 @@ export interface Services {
   integrations: IntegrationsService;
   notion: NotionService;
   web: WebReader;
+  gmail: GmailService;
 }
 
 const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
@@ -179,6 +186,8 @@ export function buildServices(deps: AppDeps): Services {
   });
   if (deps.config.integrations.notion)
     integrations.registerProvider(notionProvider(deps.config.integrations.notion));
+  if (deps.config.integrations.google)
+    integrations.registerProvider(googleProvider(deps.config.integrations.google));
   const notion = new NotionService(integrations, logger, {
     baseUrl: deps.config.integrations.notion?.apiBaseUrl ?? 'https://api.notion.com/v1',
     fetchFn: deps.fetchFn,
@@ -186,6 +195,46 @@ export function buildServices(deps: AppDeps): Services {
   const web = new WebReader(deps.webFetcher ?? new SafeFetcher(), llm);
   for (const tool of notionTools) tools.register(tool);
   tools.register(webReadTool);
+
+  const gmail = new GmailService(integrations, logger, {
+    fetchFn: deps.fetchFn,
+    lookupDelaysMs: deps.gmailLookupDelaysMs,
+  });
+  for (const tool of gmailTools) tools.register(tool);
+
+  // Email reminders go to the user's own Google address (no approval: it's to themselves).
+  reminders.registerChannel({
+    name: 'email',
+    deliver: async ({ reminder, occurrenceAt, attempt }) => {
+      const to = (await integrations.metadata(reminder.userId, 'google')).email;
+      if (typeof to !== 'string') throw new Error('Connected Google account has no email address');
+      const when = DateTime.fromJSDate(occurrenceAt, { zone: reminder.timezone }).toFormat(
+        'ccc d LLL, HH:mm',
+      );
+      await gmail.send(
+        reminder.userId,
+        {
+          to: [to],
+          subject: `Reminder: ${reminder.title}`,
+          body: [
+            reminder.title,
+            ...(reminder.notes ? [reminder.notes] : []),
+            `Due ${when}`,
+            '',
+            '— Jarvis',
+          ].join('\n'),
+        },
+        { idempotencyKey: `reminder:${reminder.id}:${occurrenceAt.toISOString()}`, attempt },
+      );
+    },
+  });
+  reminders.setChannelValidator(async (userId, channels) => {
+    if (channels.includes('email') && !(await integrations.connected(userId)).has('google')) {
+      throw new ValidationError('Email reminders need a connected Google account', [
+        { path: 'channels', message: 'Connect Google first' },
+      ]);
+    }
+  });
   const connectedIntegrations = (userId: string): Promise<ReadonlySet<IntegrationProvider>> =>
     integrations.connected(userId);
   const runner = new AgentRunner({
@@ -197,7 +246,7 @@ export function buildServices(deps: AppDeps): Services {
     settings,
     conversations,
     outbox,
-    toolServices: { conversations, expenses, reminders, notion, web },
+    toolServices: { conversations, expenses, reminders, notion, web, gmail },
     config: deps.config.agent,
     connectedIntegrations,
   });
@@ -234,6 +283,7 @@ export function buildServices(deps: AppDeps): Services {
     integrations,
     notion,
     web,
+    gmail,
   };
 }
 

@@ -19,7 +19,8 @@ export interface OAuthProvider {
   label: string;
   authorizeUrl: string;
   tokenUrl: string;
-  revokeUrl?: string;
+  /** Best-effort token revocation at the provider. */
+  revoke?(token: string, fetchFn: typeof fetch, signal: AbortSignal): Promise<void>;
   clientId: string;
   clientSecret: string;
   scopes: string[];
@@ -43,7 +44,17 @@ export function notionProvider(cfg: NonNullable<Config['integrations']['notion']
     label: 'Notion',
     authorizeUrl: `${base}/oauth/authorize`,
     tokenUrl: `${base}/oauth/token`,
-    revokeUrl: `${base}/oauth/revoke`,
+    revoke: async (token, fetchFn, signal) => {
+      await fetchFn(`${base}/oauth/revoke`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Basic ${Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64')}`,
+        },
+        body: JSON.stringify({ token }),
+        signal,
+      });
+    },
     clientId: cfg.clientId,
     clientSecret: cfg.clientSecret,
     scopes: [],
@@ -66,6 +77,75 @@ export function notionProvider(cfg: NonNullable<Config['integrations']['notion']
           workspaceName: str(json.workspace_name),
           botId: str(json.bot_id),
         },
+      };
+    },
+  };
+}
+
+export const GOOGLE_SCOPES = [
+  'openid',
+  'email',
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.compose',
+  'https://www.googleapis.com/auth/gmail.send',
+  // Requested up front so Calendar (next phase) does not need a second consent.
+  'https://www.googleapis.com/auth/calendar.events',
+];
+
+/** Email from the id_token returned directly by Google's token endpoint over TLS. */
+function emailFromIdToken(idToken: string | undefined): { email?: string; sub?: string } {
+  if (!idToken) return {};
+  try {
+    const payload = JSON.parse(
+      Buffer.from(idToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as {
+      email?: string;
+      sub?: string;
+    };
+    return { email: payload.email, sub: payload.sub };
+  } catch {
+    return {};
+  }
+}
+
+/** Google (Gmail + Calendar), Authorization Code + PKCE with offline access. */
+export function googleProvider(cfg: { clientId: string; clientSecret: string }): OAuthProvider {
+  return {
+    id: 'google',
+    label: 'Google',
+    authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: 'https://oauth2.googleapis.com/token',
+    clientId: cfg.clientId,
+    clientSecret: cfg.clientSecret,
+    scopes: GOOGLE_SCOPES,
+    usePkce: true,
+    tokenAuth: 'body',
+    tokenBodyFormat: 'form',
+    extraAuthorizeParams: {
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: 'true',
+    },
+    revoke: async (token, fetchFn, signal) => {
+      await fetchFn('https://oauth2.googleapis.com/revoke', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token }).toString(),
+        signal,
+      });
+    },
+    parseTokenResponse: (json) => {
+      const accessToken = str(json.access_token);
+      if (!accessToken) throw new Error('Google token response has no access_token');
+      const id = emailFromIdToken(str(json.id_token));
+      return {
+        accessToken,
+        refreshToken: str(json.refresh_token),
+        expiresInSec: num(json.expires_in),
+        scopes: str(json.scope)?.split(' ').filter(Boolean),
+        externalAccountId: id.sub,
+        externalAccountLabel: id.email,
+        metadata: id.email ? { email: id.email } : {},
       };
     },
   };

@@ -108,11 +108,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Phase report
 
 ## Phase 8 — Gmail
-- [ ] Google OAuth provider, incremental scopes
-- [ ] Gmail client + 6 tools (send approval-gated, idempotent)
-- [ ] Email reminder channel
-- [ ] Tests (approval, no double send, injection fixtures) + workflows #6, #7
-- [ ] Phase report
+- [x] Google OAuth provider (PKCE, offline access, id_token email, form token auth, revoke)
+- [x] Gmail service: search, thread reading (plain text / HTML fallback), drafts, send; error mapping (401 → reconnect, 403 scope)
+- [x] Safe MIME builder (header-injection proof, RFC 2047, base64 UTF-8, reply headers)
+- [x] Idempotent drafts/sends via deterministic Message-ID + lookup (lost responses never double-send)
+- [x] Tools: gmail.search, readThread, summarize, extractActionItems (quarantined), draft (auto), send (explicit approval, max 3/run)
+- [x] Email reminder channel (to the user's own address), per-channel savepoints so one failing channel doesn't block others
+- [x] Tests: 351 passing, incl. workflows #6 (draft without sending) and #7 (approval before sending)
+- [ ] Live Gmail — needs GOOGLE_CLIENT_ID/SECRET, consent screen test users, public redirect (user action)
+- [x] Phase report
 
 ## Phase 9 — Calendar
 - [ ] Calendar client + 5 tools (approval-gated writes, idempotent create)

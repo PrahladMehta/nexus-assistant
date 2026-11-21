@@ -277,7 +277,9 @@ describe('notion blocks', () => {
 
   it('splits long text at 2000 chars and batches 100 blocks per request', () => {
     const [para] = markdownToBlocks('x'.repeat(4500));
-    expect((para as unknown as { paragraph: { rich_text: unknown[] } }).paragraph.rich_text).toHaveLength(3);
+    expect(
+      (para as unknown as { paragraph: { rich_text: unknown[] } }).paragraph.rich_text,
+    ).toHaveLength(3);
     const many = markdownToBlocks(Array.from({ length: 250 }, (_, i) => `- item ${i}`).join('\n'));
     expect(chunkBlocks(many).map((c) => c.length)).toEqual([100, 100, 50]);
   });

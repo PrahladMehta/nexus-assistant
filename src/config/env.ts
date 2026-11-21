@@ -57,6 +57,8 @@ const EnvSchema = z.object({
   NOTION_CLIENT_ID: z.string().optional(),
   NOTION_CLIENT_SECRET: z.string().optional(),
   NOTION_API_BASE_URL: z.url().default('https://api.notion.com/v1'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
 
   AGENT_MAX_PLAN_ITERATIONS: z.coerce.number().int().min(1).max(20).default(5),
   AGENT_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(100).default(20),
@@ -205,6 +207,7 @@ export interface Config {
   encryption: { keys: string; current: string };
   integrations: {
     notion: { clientId: string; clientSecret: string; apiBaseUrl: string } | null;
+    google: { clientId: string; clientSecret: string } | null;
     /** OAuth redirect URI per provider: <callbackBaseUrl>/<provider>/callback */
     callbackBaseUrl: string;
   };
@@ -294,6 +297,10 @@ export function buildConfig(env: Env): Config {
               clientSecret: env.NOTION_CLIENT_SECRET,
               apiBaseUrl: env.NOTION_API_BASE_URL,
             }
+          : null,
+      google:
+        env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+          ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
           : null,
       callbackBaseUrl: `${env.PUBLIC_BASE_URL.replace(/\/$/, '')}/api/integrations`,
     },

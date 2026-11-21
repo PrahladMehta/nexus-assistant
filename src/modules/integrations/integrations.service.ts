@@ -484,23 +484,22 @@ export class IntegrationsService {
     if (!row || row.status === 'revoked')
       throw new NotFoundError(`${this.labelOf(providerId)} connection`);
     const provider = this.providers.get(providerId);
-    if (provider?.revokeUrl && row.accessTokenEnc && row.tokenKeyVersion) {
-      // Best effort: the local tokens are wiped regardless.
+    if (provider?.revoke && row.accessTokenEnc && row.tokenKeyVersion) {
+      // Best effort: the local tokens are wiped regardless. Revoke the refresh token when
+      // there is one (Google then invalidates the whole grant).
       try {
-        const token = this.box.decrypt(
-          row.accessTokenEnc,
-          row.tokenKeyVersion,
-          aad(userId, providerId, 'access'),
-        );
-        await this.fetchFn(provider.revokeUrl, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: `Basic ${Buffer.from(`${provider.clientId}:${provider.clientSecret}`).toString('base64')}`,
-          },
-          body: JSON.stringify({ token }),
-          signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-        });
+        const token = row.refreshTokenEnc
+          ? this.box.decrypt(
+              row.refreshTokenEnc,
+              row.tokenKeyVersion,
+              aad(userId, providerId, 'refresh'),
+            )
+          : this.box.decrypt(
+              row.accessTokenEnc,
+              row.tokenKeyVersion,
+              aad(userId, providerId, 'access'),
+            );
+        await provider.revoke(token, this.fetchFn, AbortSignal.timeout(HTTP_TIMEOUT_MS));
       } catch (err) {
         this.logger.warn({ err, provider: providerId }, 'provider token revocation failed');
       }

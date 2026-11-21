@@ -25,8 +25,8 @@ export const DueAt = z.iso
   .datetime({ offset: true })
   .describe('When to remind, ISO 8601 with offset, e.g. 2026-02-14T18:00:00+05:30');
 
-/** Delivery channels available so far; `email` arrives with Gmail (Phase 8). */
-export const ReminderChannel = z.enum(['in_app']);
+/** in_app = Reminders conversation; email = to the user's own Gmail address (needs Google). */
+export const ReminderChannel = z.enum(['in_app', 'email']);
 
 export const CreateReminderBody = z.strictObject({
   title: z.string().trim().min(1).max(200),

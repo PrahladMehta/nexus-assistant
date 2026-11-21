@@ -47,7 +47,7 @@ npx @upstash/qstash-cli dev   # local QStash, set QSTASH_URL accordingly
 - **Encryption keys:** `ENCRYPTION_KEYS=v1:<base64 32 bytes>` with `ENCRYPTION_KEY_CURRENT=v1`, using different keys per environment.
   - To rotate, add `v2:…` and set `ENCRYPTION_KEY_CURRENT=v2`. Tokens are re-encrypted lazily on next use.
   - Keep `v1` until every row has been rotated.
-- **Google:** OAuth client (Web). Scopes: `gmail.readonly`, `gmail.compose`, `gmail.send`, `calendar.events`, `calendar.readonly`, `openid email`. Redirect `${PUBLIC_BASE_URL}/api/integrations/google/callback`. Sensitive scopes need Google verification before a public launch; personal use works in Testing mode with listed test users.
+- **Google:** OAuth client (Web) with `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Scopes requested: `openid email gmail.readonly gmail.compose gmail.send calendar.events`; Calendar is requested up front so Phase 9 doesn't need a second consent. Access is offline with PKCE. Redirect `${PUBLIC_BASE_URL}/api/integrations/google/callback`. Sensitive scopes need Google verification before a public launch; personal use works in Testing mode with listed test users.
 
 ## Observability
 

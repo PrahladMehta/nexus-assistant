@@ -59,7 +59,8 @@
 - Untrusted content is processed only by a tool-less "quarantined" LLM call and returned as schema-validated data.
 - Untrusted text placed in prompts is wrapped in delimited `<untrusted_content>` blocks, with neutralised delimiters inside.
 - Tainted runs escalate any third-party-facing side effect to explicit approval, with a warning shown in the approval.
-- Email sending always requires explicit approval of the exact recipients, subject and body (hash-bound).
+- Email sending always requires explicit approval of the exact recipients, subject and body (hash-bound). User settings cannot relax it, and there's a cap of 3 sends per run.
+- Outgoing MIME is built by our own code. Header values containing CR/LF are rejected (no header injection), addresses are validated, and non-ASCII text is RFC 2047 / base64 encoded.
 
 ## 8. Webhooks & OAuth
 

@@ -23,7 +23,15 @@ export interface TestContext {
 export function createTestContext(
   mutate?: (config: Config) => void,
   overrides: Partial<
-    Pick<AppDeps, 'webhookVerifier' | 'processorOptions' | 'llm' | 'fetchFn' | 'webFetcher'>
+    Pick<
+      AppDeps,
+      | 'webhookVerifier'
+      | 'processorOptions'
+      | 'llm'
+      | 'fetchFn'
+      | 'webFetcher'
+      | 'gmailLookupDelaysMs'
+    >
   > = {},
 ): TestContext {
   const config = loadConfig();

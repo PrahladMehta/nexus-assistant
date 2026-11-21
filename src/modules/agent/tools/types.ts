@@ -7,6 +7,7 @@ import type { ExpensesService } from '../../expenses/expenses.service.js';
 import type { RemindersService } from '../../reminders/reminders.service.js';
 import type { NotionService } from '../../notion/notion.service.js';
 import type { WebReader } from '../../web/web-reader.js';
+import type { GmailService } from '../../gmail/gmail.service.js';
 import type { UserSettings } from '../../settings/settings.types.js';
 import type { LlmClient } from '../llm/client.js';
 
@@ -30,6 +31,7 @@ export interface ToolServices {
   reminders: RemindersService;
   notion: NotionService;
   web: WebReader;
+  gmail: GmailService;
 }
 
 export interface ToolContext {
@@ -38,6 +40,8 @@ export interface ToolContext {
   stepId: string;
   /** Stable per (run, plan iteration, step) across retries — pass to external APIs. */
   idempotencyKey: string;
+  /** 1-based call number for this step's idempotency key (retries and run retries increase it). */
+  attempt: number;
   signal: AbortSignal;
   clock: Clock;
   logger: Logger;
@@ -81,6 +85,8 @@ export interface ToolDefinition<I extends z.ZodType = z.ZodType, O extends z.Zod
   idempotent: boolean;
   timeoutMs?: number;
   maxAttempts?: number;
+  /** Volume guard: at most this many successful calls of this tool per run (e.g. emails sent). */
+  maxCallsPerRun?: number;
   handler(args: z.output<I>, ctx: ToolContext): Promise<z.output<O>>;
   /** Post-execution check (e.g. read back the created row). */
   verify?(args: z.output<I>, output: z.output<O>, ctx: ToolContext): Promise<ToolVerification>;

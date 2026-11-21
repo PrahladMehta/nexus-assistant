@@ -529,6 +529,17 @@ export class AgentRunner {
       }
     }
 
+    if (tool.maxCallsPerRun !== undefined) {
+      const used = (await this.repo.toolCallsForRun(run.id)).filter(
+        (c) => c.toolName === tool.name && c.status === 'succeeded',
+      ).length;
+      if (used >= tool.maxCallsPerRun) {
+        return this.failStep(step, {
+          code: 'TOOL_RUN_LIMIT',
+          message: `${tool.name} can be used at most ${tool.maxCallsPerRun} times per request`,
+        });
+      }
+    }
     if (!(await this.repo.reserveToolCall(run.id, this.d.config.maxToolCalls, now))) {
       return this.failStep(step, {
         code: 'TOOL_BUDGET_EXCEEDED',
@@ -578,7 +589,7 @@ export class AgentRunner {
 
       try {
         const raw = await Promise.race([
-          tool.handler(args, this.toolContext(run, step, settings, signal)),
+          tool.handler(args, this.toolContext(run, step, settings, signal, callNumber)),
           new Promise<never>((_, reject) =>
             signal.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), {
               once: true,
@@ -877,12 +888,14 @@ export class AgentRunner {
     step: AgentStepRow,
     settings: UserSettings,
     signal?: AbortSignal,
+    attempt = 1,
   ): ToolContext {
     return {
       userId: run.userId,
       runId: run.id,
       stepId: step.id,
       idempotencyKey: toolIdempotencyKey(run.id, step.planIteration, step.stepKey),
+      attempt,
       signal: signal ?? AbortSignal.timeout(this.d.config.toolTimeoutMs),
       clock: this.d.clock,
       logger: this.d.logger.child({ runId: run.id, tool: step.toolName }),

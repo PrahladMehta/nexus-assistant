@@ -234,6 +234,14 @@ Approvals store `tool_name`, the exact `args`, `args_hash`, a human-readable `ac
 - **Not yet used:** conversation summaries and memories (Phase 10), and the permission scopes beyond a single default role (`grantedPermissions = null`). Integrations are reported as not connected until Phase 7.
 - **Tracing:** the trace is stored in Postgres and served by `GET /api/agent/runs/:id/trace`. Plan steps record the model, usage, number of calls and repairs. OTel and Langfuse export come in Phase 11.
 
+## 10b. Gmail (Phase 8)
+
+- **Exactly one send per approved step.** Every draft and send gets a deterministic `Message-ID` (`jarvis-<sha256(idempotency key)>@jarvis.mail`). Before creating anything, the service searches `in:sent` / `in:drafts` for `rfc822msgid:<id>` and returns the existing message if it finds one.
+  - A lost response or a retry therefore never sends twice.
+  - Later attempts (`ToolContext.attempt > 1`) poll the lookup briefly, because Gmail's search index can lag by a few seconds.
+- **`gmail.send` approval:** mode `approve`, not relaxable, `crossesTrustBoundary`, and `maxCallsPerRun: 3`. The approval shows recipients, subject and body, and is bound to their hash.
+- **Quarantined analysis:** `gmail.summarize` and `gmail.extractActionItems` read threads and analyse them with the quarantined helper (`agent/quarantine.ts`). The planner receives only the structured result, and the run becomes tainted.
+
 ## 11. Testing strategy
 
 - `ScriptedProvider` replays planned LLM responses per test, which makes the harness deterministic.

@@ -86,7 +86,12 @@ const toLog = (l: ReminderLogRow): ReminderLog => ({
 /** Where a due reminder is sent. Delivery runs inside the reminder's transaction. */
 export interface ReminderChannelHandler {
   name: string;
-  deliver(input: { reminder: ReminderRow; occurrenceAt: Date; tx: DbExecutor }): Promise<void>;
+  deliver(input: {
+    reminder: ReminderRow;
+    occurrenceAt: Date;
+    tx: DbExecutor;
+    attempt: number;
+  }): Promise<void>;
 }
 
 export class RemindersService {
@@ -127,6 +132,13 @@ export class RemindersService {
     });
   }
 
+  private channelCheck: (userId: string, channels: string[]) => Promise<void> = async () => {};
+
+  /** e.g. email needs a connected Google account. */
+  setChannelValidator(check: (userId: string, channels: string[]) => Promise<void>): void {
+    this.channelCheck = check;
+  }
+
   registerChannel(channel: ReminderChannelHandler): void {
     this.channels.set(channel.name, channel);
   }
@@ -161,6 +173,7 @@ export class RemindersService {
     }
     const dueAt = new Date(body.dueAt);
     this.validateDue(dueAt);
+    if (body.channels) await this.channelCheck(userId, body.channels);
     const { timezone } = await this.settings.get(userId);
     const now = this.clock.now();
 
@@ -250,6 +263,7 @@ export class RemindersService {
     actor: ReminderActor,
   ): Promise<Reminder> {
     if (body.dueAt) this.validateDue(new Date(body.dueAt));
+    if (body.channels) await this.channelCheck(userId, body.channels);
     const now = this.clock.now();
     const { row, events } = await this.db.transaction(async (tx) => {
       const repo = new RemindersRepository(tx);
@@ -347,7 +361,7 @@ export class RemindersService {
    */
   async deliverDue(
     reminderId: string,
-    opts: { force?: boolean } = {},
+    opts: { force?: boolean; attempt?: number } = {},
   ): Promise<{ delivered: boolean; reason?: string; next: Date | null }> {
     const now = this.clock.now();
     return this.db.transaction(async (tx) => {
@@ -371,32 +385,50 @@ export class RemindersService {
       }
 
       let deliveredAny = false;
+      const failures: { channel: string; error: string }[] = [];
       for (const name of reminder.channels) {
         const channel = this.channels.get(name);
         if (!channel) {
-          await repo.log({
-            reminderId,
-            userId: reminder.userId,
-            event: 'delivery_failed',
-            occurrenceAt,
-            channel: name,
-            details: { error: 'unknown channel' },
-            createdAt: now,
-          });
+          failures.push({ channel: name, error: 'unknown channel' });
           continue;
         }
-        if (
-          !(await repo.claimDelivery({
-            reminderId,
-            userId: reminder.userId,
-            occurrenceAt,
-            channel: name,
-            now,
-          }))
-        )
-          continue;
-        await channel.deliver({ reminder, occurrenceAt, tx });
-        deliveredAny = true;
+        try {
+          // Savepoint per channel: a failing channel rolls back only its own claim.
+          const delivered = await tx.transaction(async (sp) => {
+            const claimed = await new RemindersRepository(sp).claimDelivery({
+              reminderId,
+              userId: reminder.userId,
+              occurrenceAt,
+              channel: name,
+              now,
+            });
+            if (!claimed) return false; // already delivered on this channel
+            await channel.deliver({ reminder, occurrenceAt, tx: sp, attempt: opts.attempt ?? 1 });
+            return true;
+          });
+          if (delivered) deliveredAny = true;
+        } catch (err) {
+          this.logger.warn({ err, reminderId, channel: name }, 'reminder channel delivery failed');
+          failures.push({ channel: name, error: (err as Error).message.slice(0, 300) });
+        }
+      }
+      for (const f of failures) {
+        await repo.log({
+          reminderId,
+          userId: reminder.userId,
+          event: 'delivery_failed',
+          occurrenceAt,
+          channel: f.channel,
+          details: { error: f.error },
+          createdAt: now,
+        });
+      }
+      if (failures.length === reminder.channels.length) {
+        // Nothing reached the user: fail so the job is retried (failure logs roll back too,
+        // but the warning above is logged).
+        throw new Error(
+          `All reminder channels failed: ${failures.map((f) => f.channel).join(', ')}`,
+        );
       }
 
       const next = reminder.recurrence
@@ -469,8 +501,8 @@ export class RemindersService {
     return {
       jobType: REMINDER_JOB,
       payload: JobPayload,
-      run: async ({ reminderId }) => {
-        const result = await this.deliverDue(reminderId);
+      run: async ({ reminderId }, { job }) => {
+        const result = await this.deliverDue(reminderId, { attempt: job.attempts });
         if (result.reason === 'not_due' && result.next)
           return { nextRunAt: result.next, output: { reason: 'not_due' } };
         return {
