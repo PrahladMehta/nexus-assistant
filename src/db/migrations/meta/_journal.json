@@ -50,6 +50,13 @@
       "when": 1795294743431,
       "tag": "0006_expenses_search_and_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795295387851,
+      "tag": "0007_reminders",
+      "breakpoints": true
     }
   ]
 }

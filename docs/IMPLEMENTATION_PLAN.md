@@ -93,7 +93,7 @@ logic. Mocks are for tests only.
 **Tests:** money arithmetic (minor units, no float drift), monthly boundaries across timezones, summary SQL, idempotent create, soft delete + audit. Workflows #1 (add) and #2 (show this month).
 
 ## Phase 6 — Reminders
-**Build:** reminders CRUD API; create/update/cancel/list/deliver tools; scheduling via `scheduled_jobs` + outbox `notBefore`; delivery handler with cancellation, version and duplicate checks; in-app delivery channel (Reminders conversation); simple recurrence (daily, weekly, monthly via RRULE subset), next occurrence computed DST-safe in the user's timezone; reminder_logs.
+**Build:** reminders CRUD API; create/update/cancel/list/deliver tools; scheduling via `scheduled_jobs` + outbox `notBefore`; delivery handler with cancellation, version and duplicate checks; in-app delivery channel (Reminders conversation); structured recurrence (daily, weekly with weekdays, monthly, yearly; interval, until, count), next occurrence computed DST-safe in the user's timezone; reminder_logs.
 **Migrations:** reminders, reminder_logs.
 **Tests:** scheduling math (DST transitions, past times rejected), cancel-before-fire (stale message ignored), reschedule (old version ignored), duplicate delivery prevented by unique index, reconciliation of a missed delivery. Workflow #5.
 

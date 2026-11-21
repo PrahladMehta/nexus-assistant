@@ -85,12 +85,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Phase report
 
 ## Phase 6 — Reminders
-- [ ] Migration: reminders, reminder_logs
-- [ ] Reminders module + scheduling + delivery handler + in-app channel
-- [ ] Recurrence (RRULE subset, DST-safe)
-- [ ] Tools: create, update, cancel(confirm), list, deliver
-- [ ] Tests (cancel/reschedule races, duplicates, reconciliation) + workflow #5
-- [ ] Phase report
+- [x] Migration: reminders, reminder_logs (exactly-once delivery index)
+- [x] Reminders module: create (Idempotency-Key), list (status/period, keyset), get (+ logs), update/reschedule, cancel (audit)
+- [x] Scheduling via scheduled_jobs (+ outbox/QStash notBefore); stale deliveries ignored after reschedule/cancel
+- [x] Delivery: in-app channel (Reminders conversation) in the same transaction as the delivery claim; channel interface for email (Phase 8)
+- [x] Recurrence: daily/weekly(weekdays)/monthly/yearly, interval/until/count, DST-safe, anchor-based, skip missed
+- [x] Tools: reminders.create (auto; confirm if time was inferred), update, cancel (confirm), list, deliverNow
+- [x] Tests: 285 passing, incl. workflow #5 (create a reminder) and cancel/reschedule/duplicate/reconcile races
+- [x] Phase report
 
 ## Phase 7 — Integrations + Notion + URL reading
 - [ ] Migration: integrations, oauth_states

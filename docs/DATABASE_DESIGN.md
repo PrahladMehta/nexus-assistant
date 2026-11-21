@@ -206,16 +206,22 @@ A date given without a time is stored as local noon, which keeps it away from mi
 ### Phase 6 — reminders
 
 **reminders**
-`id, user_id, title, notes, due_at timestamptz, timezone text, recurrence_rule text null (RRULE subset),
-status enum(scheduled, delivered, cancelled, failed, completed), channels text[] default '{in_app}',
-version int default 1, scheduled_job_id uuid null, last_delivered_at, created_by_run_id uuid null,
+`id, user_id, title, notes, due_at timestamptz (next or only occurrence), anchor_at timestamptz (first occurrence),
+timezone text, recurrence jsonb null, occurrence_count int, status enum(scheduled, delivered, completed, cancelled),
+channels text[] default '{in_app}', last_delivered_at, created_by_run_id uuid null → agent_runs,
 idempotency_key text, cancelled_at, created_at, updated_at`.
-Index partial `(user_id, due_at) WHERE status='scheduled'`. Unique `(user_id, idempotency_key)`.
+Indexes: `(user_id, due_at, id)`, partial `(due_at) WHERE status='scheduled'`, unique `(user_id, idempotency_key)`.
+
+`recurrence` is a structured rule rather than RRULE text:
+`{ freq: daily|weekly|monthly|yearly, interval, byWeekday?: ISO weekdays 1–7, until?: local date, count? }`.
+Occurrences are always computed from `anchor_at` in `timezone`. Daily and weekly keep the wall-clock time across DST. Monthly and yearly clamp to the month end without drifting. Missed occurrences after downtime are skipped, not delivered in a burst.
+
+Scheduling uses `scheduled_jobs` with `dedupe_key = reminder:<id>` and job type `reminder.deliver`. Reschedule and cancel bump the job version, so deliveries already in flight become no-ops.
 
 **reminder_logs**
-`id, reminder_id fk, user_id, event enum(created, updated, rescheduled, cancelled, delivery_attempted,
-delivered, delivery_failed, skipped_stale), occurrence_at timestamptz, channel text, details jsonb, created_at`.
-**Unique partial** `(reminder_id, occurrence_at, channel) WHERE event='delivered'`. This blocks a second delivery of the same occurrence at the database level.
+`id, reminder_id fk, user_id, event enum(created, updated, rescheduled, cancelled, delivered, delivery_failed,
+skipped_stale, completed), occurrence_at timestamptz, channel text, details jsonb, created_at`.
+**Unique partial** `(reminder_id, occurrence_at, channel) WHERE event='delivered'`. The delivery claim and the channel side effect (for example the in-app message) happen in one transaction, so each occurrence is delivered exactly once per channel.
 
 ### Phase 7 — integrations
 

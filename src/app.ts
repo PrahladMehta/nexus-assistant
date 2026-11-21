@@ -52,6 +52,9 @@ import { agentRoutes, approvalsRoutes } from './modules/agent/agent.routes.js';
 import { ExpensesService } from './modules/expenses/expenses.service.js';
 import { expensesRoutes } from './modules/expenses/expenses.routes.js';
 import { expenseTools } from './modules/expenses/expenses.tools.js';
+import { RemindersService } from './modules/reminders/reminders.service.js';
+import { remindersRoutes } from './modules/reminders/reminders.routes.js';
+import { reminderTools } from './modules/reminders/reminders.tools.js';
 
 export interface AppDeps {
   config: Config;
@@ -82,6 +85,7 @@ export interface Services {
   runner: AgentRunner;
   agent: AgentService;
   expenses: ExpensesService;
+  reminders: RemindersService;
 }
 
 const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
@@ -136,6 +140,17 @@ export function buildServices(deps: AppDeps): Services {
   const expenses = new ExpensesService(db, clock, settings);
   const tools = new ToolRegistry().register(systemTimeTool).register(conversationSearchTool);
   for (const tool of expenseTools) tools.register(tool);
+  const reminders = new RemindersService(
+    db,
+    clock,
+    logger,
+    settings,
+    scheduledJobs,
+    (events) => outbox.flush(events),
+    conversations,
+  );
+  registry.registerJobType(reminders.jobType());
+  for (const tool of reminderTools) tools.register(tool);
 
   // No integrations exist yet (Phase 7 adds OAuth connections).
   const connectedIntegrations = async (): Promise<ReadonlySet<IntegrationProvider>> => new Set();
@@ -148,7 +163,7 @@ export function buildServices(deps: AppDeps): Services {
     settings,
     conversations,
     outbox,
-    toolServices: { conversations, expenses },
+    toolServices: { conversations, expenses, reminders },
     config: deps.config.agent,
     connectedIntegrations,
   });
@@ -181,6 +196,7 @@ export function buildServices(deps: AppDeps): Services {
     runner,
     agent,
     expenses,
+    reminders,
   };
 }
 
@@ -315,6 +331,7 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
   );
   api.use('/approvals', approvalsRoutes({ agent: services.agent, guards }));
   api.use('/expenses', expensesRoutes({ expenses: services.expenses, guards }));
+  api.use('/reminders', remindersRoutes({ reminders: services.reminders, guards }));
 
   app.use('/api', api);
   app.use(notFoundHandler);
