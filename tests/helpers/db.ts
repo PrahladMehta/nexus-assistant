@@ -14,6 +14,16 @@ export async function truncateAll(db: Database): Promise<void> {
     `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
   );
   if (!rows.length) return;
+  // Reference data seeded by migrations (built-in expense categories) survives the reset.
+  const { rows: builtIn } = await db.$client.query<{ id: string; slug: string; name: string }>(
+    `SELECT id, slug, name FROM expense_categories WHERE user_id IS NULL`,
+  );
   const list = rows.map((r) => `"public"."${r.tablename}"`).join(', ');
   await db.execute(sql.raw(`TRUNCATE ${list} RESTART IDENTITY CASCADE`));
+  for (const c of builtIn) {
+    await db.$client.query(
+      `INSERT INTO expense_categories (id, user_id, slug, name) VALUES ($1, NULL, $2, $3)`,
+      [c.id, c.slug, c.name],
+    );
+  }
 }

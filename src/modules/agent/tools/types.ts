@@ -1,7 +1,9 @@
 import type { z } from 'zod';
 import type { Clock } from '../../../core/time/clock.js';
 import type { Logger } from '../../../core/logging/logger.js';
+import type { RequestContext } from '../../../core/http/request-context.js';
 import type { ConversationsService } from '../../conversations/conversations.service.js';
+import type { ExpensesService } from '../../expenses/expenses.service.js';
 import type { UserSettings } from '../../settings/settings.types.js';
 import type { LlmClient } from '../llm/client.js';
 
@@ -21,6 +23,7 @@ export type IntegrationProvider = 'notion' | 'google';
 /** Domain services a tool may call. Tools never touch repositories directly. */
 export interface ToolServices {
   conversations: ConversationsService;
+  expenses: ExpensesService;
 }
 
 export interface ToolContext {
@@ -34,6 +37,8 @@ export interface ToolContext {
   logger: Logger;
   settings: UserSettings;
   services: ToolServices;
+  /** Audit context for writes made by the agent (request id = run id). */
+  requestContext: RequestContext;
   /** For tools that summarise/extract untrusted content (quarantined: no tools). */
   llm: LlmClient;
 }
@@ -74,7 +79,7 @@ export interface ToolDefinition<I extends z.ZodType = z.ZodType, O extends z.Zod
   /** Post-execution check (e.g. read back the created row). */
   verify?(args: z.output<I>, output: z.output<O>, ctx: ToolContext): Promise<ToolVerification>;
   /** One-line human description of the action, shown in approval requests. */
-  describeAction?(args: z.output<I>): string;
+  describeAction?(args: z.output<I>, ctx: ToolContext): string | Promise<string>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

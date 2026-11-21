@@ -37,8 +37,10 @@ import {
   ToolError,
   type AnyTool,
   type IntegrationProvider,
+  type ToolContext,
   type ToolServices,
 } from './tools/types.js';
+import { AppError } from '../../core/errors/app-error.js';
 
 export const AGENT_CONTINUE_EVENT = 'agent.run.continue';
 
@@ -521,6 +523,7 @@ export class AgentRunner {
           argsHash,
           decision.decision,
           decision.reasons,
+          settings,
         );
         return;
       }
@@ -575,18 +578,7 @@ export class AgentRunner {
 
       try {
         const raw = await Promise.race([
-          tool.handler(args, {
-            userId: run.userId,
-            runId: run.id,
-            stepId: step.id,
-            idempotencyKey,
-            signal,
-            clock: this.d.clock,
-            logger: this.d.logger.child({ runId: run.id, tool: tool.name }),
-            settings,
-            services: this.d.toolServices,
-            llm: this.d.llm,
-          }),
+          tool.handler(args, this.toolContext(run, step, settings, signal)),
           new Promise<never>((_, reject) =>
             signal.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), {
               once: true,
@@ -631,13 +623,18 @@ export class AgentRunner {
         let code: string;
         if (cancelled) [kind, code] = ['non_retryable', 'CANCELLED'];
         else if (err instanceof ToolError) [kind, code] = [err.kind, err.code];
+        else if (err instanceof AppError) [kind, code] = ['non_retryable', err.code];
         else if (timedOut)
           [kind, code] = [tool.idempotent ? 'retryable' : 'unknown_outcome', 'TOOL_TIMEOUT'];
         else [kind, code] = ['non_retryable', 'TOOL_ERROR'];
 
+        const details =
+          err instanceof AppError && err.details?.length
+            ? ` (${err.details.map((d) => d.message).join('; ')})`
+            : '';
         const message = timedOut
           ? `${tool.name} did not finish within ${timeoutMs} ms`
-          : ((err as Error)?.message ?? String(err)).slice(0, 500);
+          : `${(err as Error)?.message ?? String(err)}${details}`.slice(0, 500);
         const error: StepError = { code, message, retryable: kind === 'retryable' };
         await this.repo.updateToolCall(call.id, {
           status: kind === 'unknown_outcome' ? 'unknown_outcome' : 'failed',
@@ -664,8 +661,17 @@ export class AgentRunner {
     argsHash: string,
     decision: 'confirm' | 'approve',
     reasons: string[],
+    settings: UserSettings,
   ) {
     const now = this.d.clock.now();
+    let summary = `${tool.name} ${JSON.stringify(args)}`;
+    if (tool.describeAction) {
+      try {
+        summary = await tool.describeAction(args as never, this.toolContext(run, step, settings));
+      } catch (err) {
+        this.d.logger.warn({ err, tool: tool.name }, 'describeAction failed; using raw arguments');
+      }
+    }
     const ttl =
       decision === 'approve' ? this.d.config.approvalTtlMs : this.d.config.confirmationTtlMs;
     await this.d.db.transaction(async (tx) => {
@@ -676,9 +682,7 @@ export class AgentRunner {
         stepId: step.id,
         toolName: tool.name,
         kind: decision === 'approve' ? 'approval' : 'confirmation',
-        actionSummary: (
-          tool.describeAction?.(args as never) ?? `${tool.name} ${JSON.stringify(args)}`
-        ).slice(0, 2000),
+        actionSummary: summary.slice(0, 2000),
         args,
         argsHash,
         riskLevel: tool.risk,
@@ -868,17 +872,23 @@ export class AgentRunner {
     return status;
   }
 
-  private toolContext(run: AgentRunRow, step: AgentStepRow, settings: UserSettings) {
+  private toolContext(
+    run: AgentRunRow,
+    step: AgentStepRow,
+    settings: UserSettings,
+    signal?: AbortSignal,
+  ): ToolContext {
     return {
       userId: run.userId,
       runId: run.id,
       stepId: step.id,
       idempotencyKey: toolIdempotencyKey(run.id, step.planIteration, step.stepKey),
-      signal: AbortSignal.timeout(this.d.config.toolTimeoutMs),
+      signal: signal ?? AbortSignal.timeout(this.d.config.toolTimeoutMs),
       clock: this.d.clock,
-      logger: this.d.logger,
+      logger: this.d.logger.child({ runId: run.id, tool: step.toolName }),
       settings,
       services: this.d.toolServices,
+      requestContext: { requestId: `run:${run.id}`, ip: null, userAgent: null },
       llm: this.d.llm,
     };
   }

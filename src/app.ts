@@ -49,6 +49,9 @@ import type { IntegrationProvider } from './modules/agent/tools/types.js';
 import { AgentRunner } from './modules/agent/runner.js';
 import { AgentService } from './modules/agent/agent.service.js';
 import { agentRoutes, approvalsRoutes } from './modules/agent/agent.routes.js';
+import { ExpensesService } from './modules/expenses/expenses.service.js';
+import { expensesRoutes } from './modules/expenses/expenses.routes.js';
+import { expenseTools } from './modules/expenses/expenses.tools.js';
 
 export interface AppDeps {
   config: Config;
@@ -78,6 +81,7 @@ export interface Services {
   tools: ToolRegistry;
   runner: AgentRunner;
   agent: AgentService;
+  expenses: ExpensesService;
 }
 
 const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
@@ -129,7 +133,9 @@ export function buildServices(deps: AppDeps): Services {
   const llm = deps.llm ?? createLlmClient(deps.config.llm);
 
   // Agent tools: each module registers its own; the harness never changes.
+  const expenses = new ExpensesService(db, clock, settings);
   const tools = new ToolRegistry().register(systemTimeTool).register(conversationSearchTool);
+  for (const tool of expenseTools) tools.register(tool);
 
   // No integrations exist yet (Phase 7 adds OAuth connections).
   const connectedIntegrations = async (): Promise<ReadonlySet<IntegrationProvider>> => new Set();
@@ -142,7 +148,7 @@ export function buildServices(deps: AppDeps): Services {
     settings,
     conversations,
     outbox,
-    toolServices: { conversations },
+    toolServices: { conversations, expenses },
     config: deps.config.agent,
     connectedIntegrations,
   });
@@ -174,6 +180,7 @@ export function buildServices(deps: AppDeps): Services {
     tools,
     runner,
     agent,
+    expenses,
   };
 }
 
@@ -307,6 +314,7 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
     }),
   );
   api.use('/approvals', approvalsRoutes({ agent: services.agent, guards }));
+  api.use('/expenses', expensesRoutes({ expenses: services.expenses, guards }));
 
   app.use('/api', api);
   app.use(notFoundHandler);

@@ -76,11 +76,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Phase report
 
 ## Phase 5 — Expenses
-- [ ] Migration + category seed
-- [ ] Expenses module: CRUD, Idempotency-Key, search, summary, CSV export
-- [ ] Tools: add, update, delete(confirm), list, search, summary
-- [ ] Tests (money, timezone months, idempotency) + workflows #1, #2
-- [ ] Phase report
+- [x] Migrations: expense_categories, expenses (+ built-in category seed, trigram search index)
+- [x] Money handling in integer minor units with per-currency precision (no floats)
+- [x] Expenses module: CRUD (soft delete + audit), Idempotency-Key, filters/search/pagination, summary, streamed CSV export, custom categories
+- [x] Time-zone-correct periods (this_month, last_week, …) and local dates
+- [x] Tools: expenses.add (verified, idempotent), update, delete (confirm, readable summary), list, search, summary
+- [x] Tests: 261 passing, incl. workflow #1 (add) and #2 (show this month)
+- [x] Phase report
 
 ## Phase 6 — Reminders
 - [ ] Migration: reminders, reminder_logs

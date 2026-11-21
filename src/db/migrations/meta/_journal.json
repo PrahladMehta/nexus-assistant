@@ -36,6 +36,20 @@
       "when": 1795293848225,
       "tag": "0004_agent_harness",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795294741876,
+      "tag": "0005_expenses",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795294743431,
+      "tag": "0006_expenses_search_and_categories",
+      "breakpoints": true
     }
   ]
 }

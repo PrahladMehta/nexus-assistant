@@ -181,7 +181,7 @@ Deciding uses a conditional update: `UPDATE … WHERE id=$1 AND user_id=$2 AND s
 ### Phase 5 — expenses
 
 **expense_categories**: `id, user_id null (null = system default), name, slug, created_at`.
-Unique `(user_id, slug) NULLS NOT DISTINCT`. Seeded defaults: food, groceries, transport, rent, utilities, shopping, health, entertainment, travel, subscriptions, other.
+Unique `(user_id, slug) NULLS NOT DISTINCT`. Built-in categories (`user_id NULL`) are seeded by migration 0006, so there's no separate seed step: food, groceries, transport, rent, utilities, shopping, health, entertainment, travel, subscriptions, education, other. Custom categories are private to their user.
 
 **expenses**
 | column | type | notes |
@@ -200,7 +200,8 @@ Unique `(user_id, slug) NULLS NOT DISTINCT`. Seeded defaults: food, groceries, t
 | idempotency_key | text | unique `(user_id, idempotency_key)` |
 | deleted_at | timestamptz | |
 | created_at, updated_at | | |
-Indexes: `(user_id, spent_on desc) WHERE deleted_at IS NULL`, `(user_id, category_id)`, GIN trigram on `description || ' ' || coalesce(merchant,'')`.
+Indexes: `(user_id, spent_on desc)` and `(user_id, spent_at desc, id desc)` (keyset pagination), both `WHERE deleted_at IS NULL`; `(user_id, category_id)`; and a GIN trigram index on `description || merchant || notes` (migration 0006, the same expression the search query uses). `CHECK (amount > 0)`.
+A date given without a time is stored as local noon, which keeps it away from midnight and DST edges. Summaries group by `spent_on` and never add different currencies together.
 
 ### Phase 6 — reminders
 

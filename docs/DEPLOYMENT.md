@@ -16,7 +16,6 @@ docker compose up -d          # postgres (pgvector) on :5434
 cp .env.example .env          # fill values
 npm install
 npm run db:migrate
-npm run db:seed               # default expense categories
 npm run dev                   # http://localhost:3000
 # optional
 ollama pull qwen3:8b && ollama pull nomic-embed-text
