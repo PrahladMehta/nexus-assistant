@@ -1,0 +1,120 @@
+# Task Checklist
+
+Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tests passing)
+
+## Phase 0 — Architecture & docs
+- [x] REQUIREMENTS.md
+- [x] ARCHITECTURE.md
+- [x] AI_AGENT_DESIGN.md
+- [x] DATABASE_DESIGN.md
+- [x] SECURITY.md
+- [x] DEPLOYMENT.md
+- [x] IMPLEMENTATION_PLAN.md
+- [x] TASKS.md
+- [x] .env.example
+- [x] Architecture approved by user
+
+## Phase 1 — Foundation & auth
+- [x] git init, package.json, tsconfig (strict, ESM/NodeNext), ESLint/Prettier, Vitest config
+- [x] docker-compose (pgvector pg17 on host port 5434) + `jarvis_test` database
+- [x] `config/env.ts` with Zod + APP_ENV/VERCEL_ENV isolation guard
+- [x] DB client (pg Pool, Drizzle), transactions via `db.transaction`, drizzle-kit config
+- [x] Scripts: `db:up`, `db:generate`, `db:migrate`, `dev`, `build`, `start`, `test`, `typecheck`, `lint`
+- [x] Core: envelope, AppError hierarchy, error handler, parse helpers, cursor pagination, requestId, pino + redaction
+- [x] Security middleware: helmet, CORS allowlist, Origin check, 100 kB body limit
+- [x] Postgres rate limiter + middleware (login, register, per-user API)
+- [x] Migrations: extensions (citext, pg_trgm), users, sessions, user_settings, audit_logs, rate_limits
+- [x] Auth module: register, login, logout, me, change-password (argon2id, hashed session tokens, cookie + bearer)
+- [x] Users module: GET/PATCH /api/users/me
+- [x] Settings module: GET/PATCH with IANA timezone, locale, currency validation
+- [x] Audit service
+- [x] `GET /api/health`
+- [x] Tests: 69 passing (unit + integration against Postgres)
+- [ ] Vercel smoke deploy (Express entry + Neon) — blocked: needs Vercel CLI login + Neon project (user action)
+- [x] Phase 1 report
+
+## Phase 2 — Conversations & LLM adapter
+- [ ] Migration: conversations, messages
+- [ ] Conversations module (create, list, get, messages; cursor pagination)
+- [ ] LlmProvider interface + factory; Gemini, Ollama, Scripted providers
+- [ ] Provider conformance test suite (reused by any future provider)
+- [ ] Structured output (Zod → JSON Schema, repair retry), timeouts, abort, usage
+- [ ] Token budget / history trimming helper
+- [ ] Tests + phase report
+
+## Phase 3 — Background infrastructure
+- [ ] Migration: outbox_events, scheduled_jobs, workflow_runs
+- [ ] Outbox repository (enqueue in tx, claim SKIP LOCKED, complete, fail/backoff, dead letter)
+- [ ] Dispatcher: QStash + Inline; post-commit flush
+- [ ] `/api/webhooks/qstash` with raw-body signature verification + handler registry
+- [ ] Scheduled jobs with versioning
+- [ ] Reconciliation job (stale recovery, re-dispatch, overdue jobs, cleanup)
+- [ ] `qstash:schedules` script
+- [ ] Tests + phase report
+
+## Phase 4 — Agent harness
+- [ ] Migration: agent_runs, agent_steps, tool_calls, approvals
+- [ ] Tool types + registry (+ JSON Schema catalog)
+- [ ] Policy engine (+ overrides, relaxable, taint escalation)
+- [ ] Approval manager (args-hash binding, expiry)
+- [ ] Retry manager (classification, backoff, deferred retry)
+- [ ] State manager (state machine, leases, cancellation)
+- [ ] Executor (DAG, parallel, $ref resolution, timeouts)
+- [ ] Planner + plan validator + context manager
+- [ ] Verifier + final response composer (claims check)
+- [ ] Trace manager
+- [ ] Agent service (inline budget → outbox continuation)
+- [ ] Agent + approvals routes
+- [ ] Built-in tools: system.time, conversation.search
+- [ ] Tests + phase report
+
+## Phase 5 — Expenses
+- [ ] Migration + category seed
+- [ ] Expenses module: CRUD, Idempotency-Key, search, summary, CSV export
+- [ ] Tools: add, update, delete(confirm), list, search, summary
+- [ ] Tests (money, timezone months, idempotency) + workflows #1, #2
+- [ ] Phase report
+
+## Phase 6 — Reminders
+- [ ] Migration: reminders, reminder_logs
+- [ ] Reminders module + scheduling + delivery handler + in-app channel
+- [ ] Recurrence (RRULE subset, DST-safe)
+- [ ] Tools: create, update, cancel(confirm), list, deliver
+- [ ] Tests (cancel/reschedule races, duplicates, reconciliation) + workflow #5
+- [ ] Phase report
+
+## Phase 7 — Integrations + Notion + URL reading
+- [ ] Migration: integrations, oauth_states
+- [ ] OAuth framework, token vault (AES-GCM, rotation), integrations routes
+- [ ] safeFetch (SSRF) + readability extraction + quarantined summariser + taint
+- [ ] Notion client + 6 tools
+- [ ] Tests (OAuth, SSRF, crypto, Notion) + workflows #3, #4
+- [ ] Phase report
+
+## Phase 8 — Gmail
+- [ ] Google OAuth provider, incremental scopes
+- [ ] Gmail client + 6 tools (send approval-gated, idempotent)
+- [ ] Email reminder channel
+- [ ] Tests (approval, no double send, injection fixtures) + workflows #6, #7
+- [ ] Phase report
+
+## Phase 9 — Calendar
+- [ ] Calendar client + 5 tools (approval-gated writes, idempotent create)
+- [ ] Tests (availability, TZ, all-day, approvals)
+- [ ] Phase report
+
+## Phase 10 — Memory, digest, pgvector
+- [ ] Migration: vector, memories, knowledge_chunks (HNSW)
+- [ ] Embedding providers (Gemini, Ollama)
+- [ ] Memories API + tools + context retrieval
+- [ ] Knowledge ingestion (URLs, Notion pages)
+- [ ] Daily digest workflow + scheduling
+- [ ] Tests + phase report
+
+## Phase 11 — Hardening & deployment
+- [ ] OpenTelemetry + Langfuse (redacted)
+- [ ] Route-by-route authz tests, dependency audit, header review
+- [ ] GitHub Actions CI + Neon branch migrations
+- [ ] Production deploy + QStash schedules
+- [ ] E2E suite on preview
+- [ ] Final report

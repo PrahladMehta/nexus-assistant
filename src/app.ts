@@ -1,0 +1,153 @@
+import { randomUUID } from 'node:crypto';
+import express, { type Express, type Request, type RequestHandler } from 'express';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
+import type { Config } from './config/env.js';
+import type { Database } from './db/client.js';
+import type { Clock } from './core/time/clock.js';
+import type { Logger } from './core/logging/logger.js';
+import { createErrorHandler, notFoundHandler } from './core/http/error-handler.js';
+import { originCheck } from './core/security/origin-check.js';
+import {
+  RateLimiter,
+  clientIp,
+  hashKeyPart,
+  rateLimitMiddleware,
+} from './core/security/rate-limiter.js';
+import { AuthService } from './modules/auth/auth.service.js';
+import { requireAuth } from './modules/auth/auth.middleware.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { UsersService } from './modules/users/users.service.js';
+import { usersRoutes } from './modules/users/users.routes.js';
+import { SettingsService } from './modules/settings/settings.service.js';
+import { settingsRoutes } from './modules/settings/settings.routes.js';
+import { healthRoutes } from './modules/health/health.routes.js';
+
+export interface AppDeps {
+  config: Config;
+  db: Database;
+  clock: Clock;
+  logger: Logger;
+}
+
+const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
+
+function emailOf(req: Request): string {
+  const raw = (req.body as { email?: unknown } | undefined)?.email;
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+}
+
+/** Composition root. Everything external is injected so tests can substitute it. */
+export function createApp(deps: AppDeps): Express {
+  const { config, db, clock, logger } = deps;
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
+
+  // ── Cross-cutting middleware ────────────────────────────────────
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: (req, res) => {
+        const incoming = req.headers['x-request-id'];
+        const id =
+          typeof incoming === 'string' && REQUEST_ID_SHAPE.test(incoming)
+            ? incoming
+            : `req_${randomUUID()}`;
+        res.setHeader('X-Request-Id', id);
+        return id;
+      },
+      // Keep request logs small: no headers (they hold cookies/tokens and are noisy).
+      serializers: {
+        req: (req: { id: unknown; method: string; url: string }) => ({
+          id: req.id,
+          method: req.method,
+          url: req.url,
+        }),
+        res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+      },
+      customLogLevel: (_req, res, err) =>
+        err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info',
+      autoLogging: { ignore: (req) => req.url === '/api/health' },
+    }),
+  );
+  app.use(helmet());
+  const allowedOrigins = [...config.corsOrigins, config.publicBaseUrl];
+  app.use(
+    cors({
+      origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin)),
+      credentials: true,
+      exposedHeaders: [
+        'X-Request-Id',
+        'RateLimit-Limit',
+        'RateLimit-Remaining',
+        'RateLimit-Reset',
+        'Retry-After',
+      ],
+      maxAge: 600,
+    }),
+  );
+  app.use(originCheck(allowedOrigins));
+  // NOTE: /api/webhooks/* (Phase 3) must be mounted before this parser — it needs the raw body.
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+
+  // ── Services ────────────────────────────────────────────────────
+  const limiter = new RateLimiter(db, clock);
+  const auth = new AuthService(db, clock, config.auth);
+  const users = new UsersService(db, clock);
+  const settings = new SettingsService(db, clock);
+
+  const rl = config.rateLimits;
+  const authGuard = requireAuth(auth, config.auth);
+  const apiRateLimit = rateLimitMiddleware(
+    limiter,
+    'api:user',
+    rl.api,
+    (req) => req.auth?.userId ?? null,
+    clock,
+  );
+  const guards: RequestHandler[] = [authGuard, apiRateLimit];
+
+  // ── Routes ──────────────────────────────────────────────────────
+  const api = express.Router();
+  api.use('/health', healthRoutes({ db }));
+  api.use(
+    '/auth',
+    authRoutes({
+      auth,
+      users,
+      config: config.auth,
+      requireAuth: authGuard,
+      apiRateLimit,
+      loginRateLimits: [
+        rateLimitMiddleware(limiter, 'login:ip', rl.loginPerIp, (req) => clientIp(req), clock),
+        rateLimitMiddleware(
+          limiter,
+          'login:acct',
+          rl.login,
+          (req) => hashKeyPart(`${clientIp(req)}|${emailOf(req)}`),
+          clock,
+        ),
+      ],
+      registerRateLimit: rateLimitMiddleware(
+        limiter,
+        'register:ip',
+        rl.register,
+        (req) => clientIp(req),
+        clock,
+      ),
+    }),
+  );
+  api.use('/users', usersRoutes({ users, guards }));
+  api.use('/settings', settingsRoutes({ settings, guards }));
+
+  app.use('/api', api);
+  app.use(notFoundHandler);
+  app.use(createErrorHandler(logger));
+
+  return app;
+}

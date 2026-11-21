@@ -1,0 +1,6 @@
+// Every module's tables, re-exported for Drizzle (queries + drizzle-kit).
+export * from '../../modules/users/users.schema.js';
+export * from '../../modules/auth/auth.schema.js';
+export * from '../../modules/settings/settings.schema.js';
+export * from '../../modules/audit/audit.schema.js';
+export * from '../../core/security/rate-limit.schema.js';

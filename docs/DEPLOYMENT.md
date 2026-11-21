@@ -1,0 +1,60 @@
+# Deployment
+
+## Environments
+
+| Env | App | Database | QStash | OAuth apps | Encryption keys |
+|---|---|---|---|---|---|
+| local | `npm run dev` (tsx watch) | Docker `pgvector/pgvector:pg17` | Inline dispatcher, or `npx @upstash/qstash-cli dev` | dev OAuth clients (localhost redirect) | dev keys |
+| test | Vitest | Docker Postgres, separate DB `jarvis_test` | Inline dispatcher | mocked (msw) | fixed test key |
+| preview | Vercel Preview | Neon **branch per preview** (Neon ↔ Vercel integration) | Preview QStash token / signing keys | preview OAuth clients | preview keys |
+| production | Vercel Production | Neon main branch | Production QStash | production OAuth clients | production keys |
+
+## Local development
+
+```bash
+docker compose up -d          # postgres (pgvector) on :5434
+cp .env.example .env          # fill values
+npm install
+npm run db:migrate
+npm run db:seed               # default expense categories
+npm run dev                   # http://localhost:3000
+# optional
+ollama pull qwen3:8b && ollama pull nomic-embed-text
+npx @upstash/qstash-cli dev   # local QStash, set QSTASH_URL accordingly
+```
+
+## Vercel
+
+- Express runs natively on Vercel: `src/index.ts` default-exports the Express app. A smoke deploy happens in Phase 1 to confirm entry-point detection before more is built on it.
+- Runtime: Node.js 24, Fluid Compute. `maxDuration` is 300 s for `/api/agent/*` and `/api/webhooks/qstash`.
+- The DB pool is small (`max: 5`) and registered with `attachDatabasePool` from `@vercel/functions`, so idle connections are released when instances suspend.
+- Use Neon's **pooled** connection string for the app (`DATABASE_URL`) and the **direct** one for migrations (`DATABASE_URL_UNPOOLED`).
+- Migrations run in CI before promotion (GitHub Action: `npm run db:migrate` against the target branch). They are never run at runtime.
+
+## QStash setup
+
+1. Create the QStash project and copy `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` and `QSTASH_NEXT_SIGNING_KEY` per environment.
+2. Set `PUBLIC_BASE_URL`. The webhook URL is `${PUBLIC_BASE_URL}/api/webhooks/qstash`.
+3. `npm run qstash:schedules` idempotently creates the schedules:
+   - `jobs.reconcile` every 5 min
+   - `digest.tick` every 15 min (enqueues digests whose local time has arrived)
+4. Preview deployments: either disable schedules or point them at a stable preview alias. Deployment Protection needs a bypass header for QStash; see Vercel's protection-bypass docs.
+
+## OAuth apps
+
+- **Notion:** public integration; redirect `${PUBLIC_BASE_URL}/api/integrations/notion/callback`.
+- **Google:** OAuth client (Web). Scopes: `gmail.readonly`, `gmail.compose`, `gmail.send`, `calendar.events`, `calendar.readonly`, `openid email`. Redirect `${PUBLIC_BASE_URL}/api/integrations/google/callback`. Sensitive scopes need Google verification before a public launch; personal use works in Testing mode with listed test users.
+
+## Observability
+
+- Logs: pino JSON → Vercel logs.
+- Traces: OpenTelemetry (`@vercel/otel` or OTLP exporter) → configured backend.
+- LLM: Langfuse (`LANGFUSE_*`), with redaction applied first.
+
+## Release checklist
+
+1. CI green: typecheck, lint, unit, integration, workflow tests.
+2. Migrations applied to the target Neon branch.
+3. Env vars present (the app fails fast at boot if any are missing).
+4. QStash schedules exist and signing keys match.
+5. Smoke test: `/api/health`, register/login, one agent run, one reminder delivered.

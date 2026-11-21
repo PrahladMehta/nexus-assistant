@@ -1,0 +1,49 @@
+import { z } from 'zod';
+import { isValidTimeZone } from '../../core/time/clock.js';
+
+const SUPPORTED_CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+
+export const TimeZone = z
+  .string()
+  .max(64)
+  .refine(isValidTimeZone, 'Must be a valid IANA time zone, e.g. Asia/Kolkata');
+
+export const Locale = z
+  .string()
+  .max(35)
+  .refine((value) => {
+    try {
+      return (
+        Intl.getCanonicalLocales(value).length === 1 &&
+        Intl.DateTimeFormat.supportedLocalesOf(value).length === 1
+      );
+    } catch {
+      return false;
+    }
+  }, 'Must be a valid BCP 47 locale, e.g. en-IN');
+
+export const CurrencyCode = z
+  .string()
+  .refine(
+    (c) => /^[A-Z]{3}$/.test(c) && SUPPORTED_CURRENCIES.has(c),
+    'Must be a supported ISO 4217 code in upper case, e.g. INR',
+  );
+
+/** Channels available so far; `email` is added with the Gmail integration (Phase 8). */
+export const DigestChannel = z.enum(['in_app']);
+
+export const PatchSettingsBody = z
+  .strictObject({
+    timezone: TimeZone.optional(),
+    locale: Locale.optional(),
+    defaultCurrency: CurrencyCode.optional(),
+    digestEnabled: z.boolean().optional(),
+    digestLocalTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Must be HH:MM in 24-hour time')
+      .optional(),
+    digestChannels: z.array(DigestChannel).min(1).max(5).optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, 'Provide at least one setting to update');
+
+export type PatchSettingsBody = z.infer<typeof PatchSettingsBody>;
