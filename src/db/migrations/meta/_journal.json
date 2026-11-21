@@ -15,6 +15,13 @@
       "when": 1795291494463,
       "tag": "0001_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795292236272,
+      "tag": "0002_conversations",
+      "breakpoints": true
     }
   ]
 }

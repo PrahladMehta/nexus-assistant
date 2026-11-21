@@ -23,6 +23,8 @@ import { UsersService } from './modules/users/users.service.js';
 import { usersRoutes } from './modules/users/users.routes.js';
 import { SettingsService } from './modules/settings/settings.service.js';
 import { settingsRoutes } from './modules/settings/settings.routes.js';
+import { ConversationsService } from './modules/conversations/conversations.service.js';
+import { conversationsRoutes } from './modules/conversations/conversations.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 
 export interface AppDeps {
@@ -100,6 +102,7 @@ export function createApp(deps: AppDeps): Express {
   const auth = new AuthService(db, clock, config.auth);
   const users = new UsersService(db, clock);
   const settings = new SettingsService(db, clock);
+  const conversations = new ConversationsService(db, clock);
 
   const rl = config.rateLimits;
   const authGuard = requireAuth(auth, config.auth);
@@ -144,6 +147,7 @@ export function createApp(deps: AppDeps): Express {
   );
   api.use('/users', usersRoutes({ users, guards }));
   api.use('/settings', settingsRoutes({ settings, guards }));
+  api.use('/conversations', conversationsRoutes({ conversations, guards }));
 
   app.use('/api', api);
   app.use(notFoundHandler);

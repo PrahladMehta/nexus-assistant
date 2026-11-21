@@ -4,7 +4,7 @@ Node.js + Express 5 + TypeScript + PostgreSQL (Neon) + Drizzle backend with a
 custom AI agent harness, a tool registry, a policy/approval engine and a
 transactional outbox (QStash delivery).
 
-Status: **Phase 1 complete** (foundation + auth). See [docs/TASKS.md](docs/TASKS.md).
+Status: **Phase 2 complete** (foundation, auth, conversations, LLM layer). See [docs/TASKS.md](docs/TASKS.md).
 
 ## Quick start
 
@@ -15,6 +15,7 @@ npm run db:up            # Postgres 17 + pgvector in Docker on localhost:5434
 npm run db:migrate
 npm run dev              # http://localhost:3000/api/health
 npm test                 # uses the jarvis_test database
+npm run llm:smoke        # one structured prompt against LLM_PROVIDER (Ollama or Gemini)
 ```
 
 ## API (so far)
@@ -29,6 +30,9 @@ npm test                 # uses the jarvis_test database
 | POST | /api/auth/change-password | session |
 | GET / PATCH | /api/users/me | session |
 | GET / PATCH | /api/settings | session |
+| POST / GET | /api/conversations | session |
+| GET | /api/conversations/:id | session |
+| GET | /api/conversations/:id/messages | session (`?order=asc\|desc&limit&cursor`) |
 
 
 ## Documentation

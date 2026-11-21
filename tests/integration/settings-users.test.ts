@@ -25,15 +25,12 @@ describe('settings', () => {
 
   it('updates settings and audits the change with before/after values', async () => {
     const { token, userId } = await registerUser(ctx.app);
-    const res = await request(ctx.app)
-      .patch('/api/settings')
-      .set(bearer(token))
-      .send({
-        timezone: 'America/New_York',
-        defaultCurrency: 'USD',
-        digestEnabled: true,
-        digestLocalTime: '07:30',
-      });
+    const res = await request(ctx.app).patch('/api/settings').set(bearer(token)).send({
+      timezone: 'America/New_York',
+      defaultCurrency: 'USD',
+      digestEnabled: true,
+      digestLocalTime: '07:30',
+    });
     expect(res.status).toBe(200);
     expect(res.body.data.settings).toMatchObject({
       timezone: 'America/New_York',

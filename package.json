@@ -19,7 +19,8 @@
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx --env-file=.env scripts/migrate.ts"
+    "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
+    "llm:smoke": "tsx --env-file=.env scripts/llm-smoke.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",

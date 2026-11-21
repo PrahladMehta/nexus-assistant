@@ -64,7 +64,7 @@ class LlmClient {
 ```
 
 - **Factory:** `createLlmProvider(env)` picks the provider from `LLM_PROVIDER`. Each provider lives in `src/modules/agent/llm/providers/<name>.ts` and has its own Zod-validated env block.
-- **Gemini:** `@google/genai`. System messages map to `systemInstruction`, structured output uses `responseMimeType: 'application/json'` with the JSON schema, and embeddings use `gemini-embedding-001` with `outputDimensionality: 768`.
+- **Gemini:** REST API (`generateContent`, `batchEmbedContents`) over plain `fetch`. There's no SDK dependency, and tests inject a fake transport. System messages map to `systemInstruction`, structured output uses `responseMimeType: 'application/json'` + `responseJsonSchema`, thought parts are dropped (thinking tokens count as output), and embeddings use `gemini-embedding-001` with `outputDimensionality: 768`.
 - **Ollama:** `/api/chat` with `format: <json schema>`; embeddings via `/api/embed`.
 - **Scripted:** returns queued responses, which keeps tests deterministic.
 - **No vendor-native tool calling.** The planner returns a JSON plan validated against our own schema, so tools, policy and approvals behave identically on every provider. That is what makes a provider swap low-risk.

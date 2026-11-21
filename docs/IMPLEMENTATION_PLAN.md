@@ -54,7 +54,7 @@ logic. Mocks are for tests only.
 ## Phase 2 — Conversations & LLM adapter
 **Build**
 - Conversations/messages repositories, services and routes (cursor pagination).
-- `LlmProvider` interface + provider factory + `GeminiProvider` (`@google/genai`), `OllamaProvider`, `ScriptedProvider`. Model roles (`planner`, `fast`) map to model names via env.
+- `LlmProvider` interface + provider factory + `GeminiProvider` (REST over fetch), `OllamaProvider`, `ScriptedProvider`. Model roles (`planner`, `fast`) map to model names via env.
 - Structured output: Zod → JSON Schema, parse + one repair attempt, timeouts, AbortSignal, token usage.
 - Context-window helper (token estimate, history trimming, conversation summary hook).
 

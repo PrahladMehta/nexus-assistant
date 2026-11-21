@@ -79,14 +79,12 @@ describe('POST /api/auth/register', () => {
     expect(weak.status).toBe(400);
     expect(weak.body.error.details[0].path).toBe('body.password');
 
-    const bad = await request(ctx.app)
-      .post('/api/auth/register')
-      .send({
-        email: 'not-an-email',
-        password: STRONG_PASSWORD,
-        extra: true,
-        timezone: 'Nowhere/City',
-      });
+    const bad = await request(ctx.app).post('/api/auth/register').send({
+      email: 'not-an-email',
+      password: STRONG_PASSWORD,
+      extra: true,
+      timezone: 'Nowhere/City',
+    });
     expect(bad.status).toBe(400);
     const paths = bad.body.error.details.map((d: { path: string }) => d.path);
     expect(paths).toEqual(expect.arrayContaining(['body.email', 'body.timezone']));

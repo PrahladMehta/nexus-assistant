@@ -34,13 +34,16 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Phase 1 report
 
 ## Phase 2 — Conversations & LLM adapter
-- [ ] Migration: conversations, messages
-- [ ] Conversations module (create, list, get, messages; cursor pagination)
-- [ ] LlmProvider interface + factory; Gemini, Ollama, Scripted providers
-- [ ] Provider conformance test suite (reused by any future provider)
-- [ ] Structured output (Zod → JSON Schema, repair retry), timeouts, abort, usage
-- [ ] Token budget / history trimming helper
-- [ ] Tests + phase report
+- [x] Migration: conversations, messages (strict `seq` ordering)
+- [x] Conversations module (create, list, get, messages; cursor pagination; ownership checks)
+- [x] `appendMessage` (row-locked, transactional) + `recentHistory` + system conversations (reminders/digest)
+- [x] LlmProvider interface + factory; Gemini, Ollama, Scripted providers
+- [x] Provider conformance test suite (reused by any future provider)
+- [x] LlmClient: structured output (Zod → JSON Schema, repair retry), timeouts, abort, retries/backoff, usage, call records
+- [x] Token estimate + history window fitting
+- [x] `npm run llm:smoke` dev script
+- [ ] Live check against Gemini / Ollama — needs GEMINI_API_KEY or a running Ollama (user action)
+- [x] Tests (129 passing) + phase report
 
 ## Phase 3 — Background infrastructure
 - [ ] Migration: outbox_events, scheduled_jobs, workflow_runs

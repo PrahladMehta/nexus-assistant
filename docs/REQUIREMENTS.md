@@ -22,7 +22,7 @@ plugged into that harness as tools.
 | Validation | Zod 4 | Also generates JSON Schema for LLM structured output and tool specs |
 | Background work | PostgreSQL transactional outbox + **Upstash QStash** | No Redis, BullMQ, Kafka or always-on worker |
 | LLM (local) | Ollama | |
-| LLM (production) | **Google Gemini** (`@google/genai` SDK) | Behind a provider-agnostic adapter; other providers (Anthropic, OpenAI, …) can be added later as one file each |
+| LLM (production) | **Google Gemini** (REST API over `fetch`) | Behind a provider-agnostic adapter; other providers (Anthropic, OpenAI, …) can be added later as one file each |
 | Embeddings | Ollama `nomic-embed-text` (local) / Gemini `gemini-embedding-001` with `outputDimensionality: 768` (prod), both 768-dim | pgvector |
 | Passwords | Argon2id (`@node-rs/argon2`) | |
 | Logging | pino with redaction | |

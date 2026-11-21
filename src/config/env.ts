@@ -35,12 +35,81 @@ const EnvSchema = z.object({
   SESSION_IDLE_TTL_DAYS: z.coerce.number().positive().default(7),
   REGISTRATION_ENABLED: booleanString.default(true),
 
+  LLM_PROVIDER: z.enum(['ollama', 'gemini', 'scripted']).default('ollama'),
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  LLM_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  OLLAMA_BASE_URL: z.url().default('http://localhost:11434'),
+  OLLAMA_PLANNER_MODEL: z.string().min(1).default('qwen3:8b'),
+  OLLAMA_FAST_MODEL: z.string().min(1).default('qwen3:8b'),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta'),
+  GEMINI_PLANNER_MODEL: z.string().min(1).default('gemini-2.5-pro'),
+  GEMINI_FAST_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+
   // Present only on Vercel
   VERCEL: z.string().optional(),
   VERCEL_ENV: z.enum(['production', 'preview', 'development']).optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
+
+export type LlmConfig =
+  | {
+      provider: 'ollama';
+      timeoutMs: number;
+      maxRetries: number;
+      baseUrl: string;
+      models: { planner: string; fast: string };
+    }
+  | {
+      provider: 'gemini';
+      timeoutMs: number;
+      maxRetries: number;
+      baseUrl: string;
+      apiKey: string;
+      models: { planner: string; fast: string };
+    }
+  | {
+      provider: 'scripted';
+      timeoutMs: number;
+      maxRetries: number;
+      models: { planner: string; fast: string };
+    };
+
+function buildLlmConfig(env: Env): LlmConfig {
+  const common = { timeoutMs: env.LLM_TIMEOUT_MS, maxRetries: env.LLM_MAX_RETRIES };
+  switch (env.LLM_PROVIDER) {
+    case 'gemini':
+      if (!env.GEMINI_API_KEY)
+        throw new Error(
+          'Invalid environment configuration:\n  - GEMINI_API_KEY is required when LLM_PROVIDER=gemini',
+        );
+      return {
+        provider: 'gemini',
+        ...common,
+        baseUrl: env.GEMINI_BASE_URL,
+        apiKey: env.GEMINI_API_KEY,
+        models: { planner: env.GEMINI_PLANNER_MODEL, fast: env.GEMINI_FAST_MODEL },
+      };
+    case 'scripted':
+      if (env.APP_ENV !== 'test')
+        throw new Error(
+          'Invalid environment configuration:\n  - LLM_PROVIDER=scripted is only allowed when APP_ENV=test',
+        );
+      return {
+        provider: 'scripted',
+        ...common,
+        models: { planner: 'scripted-planner', fast: 'scripted-fast' },
+      };
+    default:
+      return {
+        provider: 'ollama',
+        ...common,
+        baseUrl: env.OLLAMA_BASE_URL,
+        models: { planner: env.OLLAMA_PLANNER_MODEL, fast: env.OLLAMA_FAST_MODEL },
+      };
+  }
+}
 
 export interface Config {
   nodeEnv: Env['NODE_ENV'];
@@ -52,6 +121,7 @@ export interface Config {
   trustProxy: number | false;
   isVercel: boolean;
   database: { url: string; poolMax: number };
+  llm: LlmConfig;
   auth: {
     absoluteTtlMs: number;
     idleTtlMs: number;
@@ -126,6 +196,7 @@ export function buildConfig(env: Env): Config {
     trustProxy: env.TRUST_PROXY ?? (isVercel ? 1 : false),
     isVercel,
     database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX },
+    llm: buildLlmConfig(env),
     auth: {
       absoluteTtlMs: env.SESSION_ABSOLUTE_TTL_DAYS * DAY_MS,
       idleTtlMs: env.SESSION_IDLE_TTL_DAYS * DAY_MS,
