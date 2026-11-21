@@ -8,6 +8,7 @@ import type { RemindersService } from '../../reminders/reminders.service.js';
 import type { NotionService } from '../../notion/notion.service.js';
 import type { WebReader } from '../../web/web-reader.js';
 import type { GmailService } from '../../gmail/gmail.service.js';
+import type { CalendarService } from '../../calendar/calendar.service.js';
 import type { UserSettings } from '../../settings/settings.types.js';
 import type { LlmClient } from '../llm/client.js';
 
@@ -32,6 +33,7 @@ export interface ToolServices {
   notion: NotionService;
   web: WebReader;
   gmail: GmailService;
+  calendar: CalendarService;
 }
 
 export interface ToolContext {

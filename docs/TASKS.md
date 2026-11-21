@@ -119,9 +119,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Phase report
 
 ## Phase 9 — Calendar
-- [ ] Calendar client + 5 tools (approval-gated writes, idempotent create)
-- [ ] Tests (availability, TZ, all-day, approvals)
-- [ ] Phase report
+- [x] Shared Google API client (one error policy for Gmail + Calendar)
+- [x] Calendar service: list (single events, user zone), get, freeBusy-based availability, create/update/delete
+- [x] Free-slot computation per local day (working hours, weekends, DST-safe)
+- [x] All-day vs timed events (Google's exclusive all-day end handled both ways), offset validation, 14-day cap
+- [x] Idempotent create via client-generated event id (409 → existing), idempotent delete (410 = done)
+- [x] Tools: calendar.listEvents, checkAvailability, createEvent/updateEvent/deleteEvent (approval, relaxable, readable summaries, taint escalation)
+- [x] Tests: 365 passing
+- [x] Phase report
 
 ## Phase 10 — Memory, digest, pgvector
 - [ ] Migration: vector, memories, knowledge_chunks (HNSW)

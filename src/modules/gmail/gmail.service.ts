@@ -3,6 +3,7 @@ import { parseHTML } from 'linkedom';
 import type { Logger } from '../../core/logging/logger.js';
 import { ToolError } from '../agent/tools/types.js';
 import type { IntegrationsService } from '../integrations/integrations.service.js';
+import { GoogleApi } from '../google/google-api.js';
 import {
   MimeError,
   buildMime,
@@ -14,7 +15,6 @@ import {
 } from './mime.js';
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const TIMEOUT_MS = 15_000;
 const MESSAGE_ID_DOMAIN = 'jarvis.mail';
 
 type Json = Record<string, unknown>;
@@ -58,11 +58,15 @@ export const jarvisMessageId = (key: string) =>
  * that is looked up before creating anything.
  */
 export class GmailService {
+  private readonly api: GoogleApi;
+
   constructor(
-    private readonly integrations: IntegrationsService,
+    integrations: IntegrationsService,
     private readonly logger: Logger,
     private readonly opts: { fetchFn?: typeof fetch; lookupDelaysMs?: number[] } = {},
-  ) {}
+  ) {
+    this.api = new GoogleApi(integrations, opts.fetchFn);
+  }
 
   private async call(
     userId: string,
@@ -71,53 +75,14 @@ export class GmailService {
     body?: unknown,
     signal?: AbortSignal,
   ): Promise<Json> {
-    const token = await this.integrations.accessToken(userId, 'google');
-    const timeout = AbortSignal.timeout(TIMEOUT_MS);
-    let res: Response;
-    try {
-      res = await (this.opts.fetchFn ?? fetch)(`${API}${path}`, {
-        method,
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
-    } catch (err) {
-      // Safe to retry even for writes: sends/drafts are reconciled by Message-ID first.
-      throw new ToolError(
-        'retryable',
-        timeout.aborted ? 'GMAIL_TIMEOUT' : 'GMAIL_UNREACHABLE',
-        `Gmail did not respond: ${(err as Error).message}`,
-      );
-    }
-    const json = (await res.json().catch(() => ({}))) as Json;
-    if (res.ok) return json;
-    const message =
-      ((json.error as Json | undefined)?.message as string | undefined)?.slice(0, 300) ??
-      `HTTP ${res.status}`;
-    if (res.status === 401) {
-      await this.integrations.markAuthFailed(userId, 'google', 'Google rejected the access token');
-      throw new ToolError(
-        'non_retryable',
-        'INTEGRATION_NOT_CONNECTED',
-        'Google access was revoked — please reconnect Google.',
-      );
-    }
-    if (res.status === 403 && /insufficient|scope|permission/i.test(message)) {
-      throw new ToolError(
-        'non_retryable',
-        'GOOGLE_PERMISSION',
-        'Jarvis lacks Gmail permission — reconnect Google and allow Gmail access.',
-      );
-    }
-    if (res.status === 404)
-      throw new ToolError('non_retryable', 'GMAIL_NOT_FOUND', `Gmail: ${message}`);
-    if (res.status === 429 || res.status >= 500)
-      throw new ToolError('retryable', 'GMAIL_UNAVAILABLE', `Gmail is busy (${res.status})`);
-    throw new ToolError(
-      'non_retryable',
-      'GMAIL_INVALID_REQUEST',
-      `Gmail rejected the request: ${message}`,
-    );
+    const res = await this.api.call(userId, {
+      service: 'Gmail',
+      method,
+      url: `${API}${path}`,
+      body,
+      signal,
+    });
+    return res.json;
   }
 
   private toSummary(m: Json): EmailSummary {

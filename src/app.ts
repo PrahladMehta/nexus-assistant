@@ -65,6 +65,8 @@ import { notionTools, webReadTool } from './modules/notion/notion.tools.js';
 import { WebReader } from './modules/web/web-reader.js';
 import { GmailService } from './modules/gmail/gmail.service.js';
 import { gmailTools } from './modules/gmail/gmail.tools.js';
+import { CalendarService } from './modules/calendar/calendar.service.js';
+import { calendarTools } from './modules/calendar/calendar.tools.js';
 import { ValidationError } from './core/errors/app-error.js';
 import { DateTime } from 'luxon';
 
@@ -108,6 +110,7 @@ export interface Services {
   notion: NotionService;
   web: WebReader;
   gmail: GmailService;
+  calendar: CalendarService;
 }
 
 const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
@@ -201,6 +204,8 @@ export function buildServices(deps: AppDeps): Services {
     lookupDelaysMs: deps.gmailLookupDelaysMs,
   });
   for (const tool of gmailTools) tools.register(tool);
+  const calendar = new CalendarService(integrations, deps.fetchFn);
+  for (const tool of calendarTools) tools.register(tool);
 
   // Email reminders go to the user's own Google address (no approval: it's to themselves).
   reminders.registerChannel({
@@ -246,7 +251,7 @@ export function buildServices(deps: AppDeps): Services {
     settings,
     conversations,
     outbox,
-    toolServices: { conversations, expenses, reminders, notion, web, gmail },
+    toolServices: { conversations, expenses, reminders, notion, web, gmail, calendar },
     config: deps.config.agent,
     connectedIntegrations,
   });
@@ -284,6 +289,7 @@ export function buildServices(deps: AppDeps): Services {
     notion,
     web,
     gmail,
+    calendar,
   };
 }
 

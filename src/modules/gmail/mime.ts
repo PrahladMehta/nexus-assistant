@@ -26,7 +26,6 @@ function headerValue(value: string, name: string): string {
 }
 
 export function encodeHeaderWord(text: string): string {
-   
   if (/^[\x20-\x7e]*$/.test(text)) return text;
   // Split into chunks so each encoded word stays under the 75-char limit.
   const words: string[] = [];
