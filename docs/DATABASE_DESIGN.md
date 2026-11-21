@@ -149,7 +149,7 @@ input jsonb, output jsonb, error jsonb, scheduled_job_id uuid null, outbox_event
 | final_message_id | uuid null | |
 | cancel_requested_at | timestamptz | |
 | lease_owner / lease_expires_at | text / timestamptz | single-executor guarantee |
-| deadline_at | timestamptz | |
+| active_ms | int | execution time used. The 10-minute run deadline excludes time spent waiting for approvals |
 | llm_usage | jsonb | tokens and cost per model |
 | idempotency_key | text | unique `(user_id, idempotency_key)` |
 | started_at, completed_at, created_at, updated_at | timestamptz | |
@@ -162,11 +162,13 @@ resolved_args jsonb (redacted), status enum, policy_decision text, approval_id u
 output jsonb, error jsonb, attempt int, llm_meta jsonb (model, tokens, latency), started_at, completed_at, created_at`.
 Unique `(run_id, plan_iteration, step_key)`. Index `(run_id, created_at)`.
 
-**tool_calls**
-`id, run_id, step_id fk, user_id, tool_name, args jsonb (redacted), args_hash text,
-idempotency_key text unique, status enum(running, succeeded, failed, unknown_outcome), attempt int,
+**tool_calls** (one row per attempt)
+`id, run_id, step_id fk, user_id, tool_name, args jsonb, args_hash text,
+idempotency_key text, attempt int, status enum(running, succeeded, failed, unknown_outcome),
 output jsonb, error jsonb, external_ref text, latency_ms int, started_at, completed_at`.
-Index `(run_id)`.
+Unique `(idempotency_key, attempt)`; index `(run_id)`. Before executing, the runner checks for an earlier `succeeded` call with the same key and reuses its output.
+
+Migration 0004 also adds the FK `messages.agent_run_id → agent_runs(id) ON DELETE SET NULL`.
 
 **approvals**
 `id, user_id, run_id fk, step_id fk, tool_name, kind enum(confirmation, approval),

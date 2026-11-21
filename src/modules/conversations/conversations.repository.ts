@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { DbExecutor } from '../../db/client.js';
 import type { Cursor } from '../../core/http/pagination.js';
 import {
@@ -141,5 +141,17 @@ export class ConversationsRepository {
       .orderBy(desc(messages.seq))
       .limit(limit);
     return rows.reverse();
+  }
+
+  /** Case-insensitive substring search over the user's own messages, newest first. */
+  async searchMessages(userId: string, query: string, limit: number): Promise<MessageRow[]> {
+    // Escape LIKE wildcards so the query is matched literally.
+    const escaped = query.replace(/[\\%_]/g, (c) => `\\${c}`);
+    return this.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.userId, userId), ilike(messages.content, `%${escaped}%`)))
+      .orderBy(desc(messages.seq))
+      .limit(limit);
   }
 }

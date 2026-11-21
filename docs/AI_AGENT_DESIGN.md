@@ -225,6 +225,15 @@ Approvals store `tool_name`, the exact `args`, `args_hash`, a human-readable `ac
 2. Each succeeded step's output passes its Zod output schema, and its optional `verify()` passes. For example, `expenses.add` re-reads the row, and `notion.createPage` checks that the page ID resolves.
 3. The final-response LLM gets only the step outcomes. A deterministic check then compares action claims in the response (from a structured `claims[]` field) against succeeded tool calls. Unsupported claims are removed, and the message is regenerated once or falls back to a templated summary.
 
+## 10a. Implementation notes (Phase 4)
+
+- **Re-planning:** happens when `replanAfter` is set, or automatically after a failed step if planning rounds remain. Earlier rounds' failures that were recovered do not mark the run as failed; the status comes from the latest round that ran tools.
+- **Round limit:** `AGENT_MAX_PLAN_ITERATIONS` rounds per attempt. A retry grants another full allowance.
+- **Final-answer claims:** each claim refers to a step as `<stepKey>@<round>`. Unsupported claims trigger one regeneration, then a templated summary.
+- **Approvals:** binding to `args_hash` is checked again at execution. A mismatch fails the step with `ARGS_CHANGED_AFTER_APPROVAL`. A rejected step is `skipped` with `REJECTED_BY_USER` and is not counted as a failure.
+- **Not yet used:** conversation summaries and memories (Phase 10), and the permission scopes beyond a single default role (`grantedPermissions = null`). Integrations are reported as not connected until Phase 7.
+- **Tracing:** the trace is stored in Postgres and served by `GET /api/agent/runs/:id/trace`. Plan steps record the model, usage, number of calls and repairs. OTel and Langfuse export come in Phase 11.
+
 ## 11. Testing strategy
 
 - `ScriptedProvider` replays planned LLM responses per test, which makes the harness deterministic.

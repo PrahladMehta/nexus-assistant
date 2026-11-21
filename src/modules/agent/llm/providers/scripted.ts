@@ -26,6 +26,12 @@ export class ScriptedProvider implements LlmProvider {
     return this;
   }
 
+  /** Clears queued steps and recorded requests (between tests). */
+  reset(): void {
+    this.queue.length = 0;
+    this.requests.length = 0;
+  }
+
   get remaining(): number {
     return this.queue.length;
   }

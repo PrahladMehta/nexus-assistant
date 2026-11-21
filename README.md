@@ -4,7 +4,7 @@ Node.js + Express 5 + TypeScript + PostgreSQL (Neon) + Drizzle backend with a
 custom AI agent harness, a tool registry, a policy/approval engine and a
 transactional outbox (QStash delivery).
 
-Status: **Phase 3 complete** (foundation, auth, conversations, LLM layer, outbox + scheduled jobs). See [docs/TASKS.md](docs/TASKS.md).
+Status: **Phase 4 complete** (foundation, auth, conversations, LLM layer, outbox + scheduled jobs, agent harness). See [docs/TASKS.md](docs/TASKS.md).
 
 ## Quick start
 
@@ -32,6 +32,14 @@ npm run llm:smoke        # one structured prompt against LLM_PROVIDER (Ollama or
 | GET / PATCH | /api/settings | session |
 | POST / GET | /api/conversations | session |
 | GET | /api/conversations/:id | session |
+| POST | /api/agent/run | session (`Idempotency-Key` optional; 200 done/awaiting approval, 202 in progress) |
+| GET | /api/agent/runs/:id | session |
+| GET | /api/agent/runs/:id/trace | session |
+| POST | /api/agent/runs/:id/cancel | session |
+| POST | /api/agent/runs/:id/retry | session |
+| GET | /api/approvals | session (`?status=pending`) |
+| POST | /api/approvals/:id/approve | session |
+| POST | /api/approvals/:id/reject | session |
 | POST | /api/webhooks/qstash | QStash signature |
 | GET | /api/conversations/:id/messages | session (`?order=asc\|desc&limit&cursor`) |
 

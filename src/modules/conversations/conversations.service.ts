@@ -145,4 +145,9 @@ export class ConversationsService {
     if (!(await repo.findById(userId, conversationId))) throw new NotFoundError('Conversation');
     return repo.recentMessages(conversationId, limit);
   }
+
+  async searchMessages(userId: string, query: string, limit: number): Promise<Message[]> {
+    const rows = await new ConversationsRepository(this.db).searchMessages(userId, query, limit);
+    return rows.map(toMessage);
+  }
 }

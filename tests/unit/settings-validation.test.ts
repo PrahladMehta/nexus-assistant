@@ -29,6 +29,15 @@ describe('settings validation', () => {
 
   it('rejects empty bodies and unknown keys', () => {
     expect(PatchSettingsBody.safeParse({}).success).toBe(false);
-    expect(PatchSettingsBody.safeParse({ policyOverrides: {} }).success).toBe(false);
+    expect(PatchSettingsBody.safeParse({ unknownKey: {} }).success).toBe(false);
+    expect(
+      PatchSettingsBody.safeParse({ policyOverrides: { 'calendar.createEvent': 'auto' } }).success,
+    ).toBe(true);
+    expect(PatchSettingsBody.safeParse({ policyOverrides: { 'Bad Name': 'auto' } }).success).toBe(
+      false,
+    );
+    expect(PatchSettingsBody.safeParse({ policyOverrides: { 'gmail.send': 'yolo' } }).success).toBe(
+      false,
+    );
   });
 });

@@ -52,6 +52,18 @@ const EnvSchema = z.object({
   QSTASH_CURRENT_SIGNING_KEY: z.string().optional(),
   QSTASH_NEXT_SIGNING_KEY: z.string().optional(),
 
+  AGENT_MAX_PLAN_ITERATIONS: z.coerce.number().int().min(1).max(20).default(5),
+  AGENT_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(100).default(20),
+  AGENT_MAX_STEPS_PER_PLAN: z.coerce.number().int().min(1).max(20).default(10),
+  AGENT_MAX_PARALLEL: z.coerce.number().int().min(1).max(10).default(3),
+  AGENT_TOOL_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  AGENT_INLINE_BUDGET_MS: z.coerce.number().int().positive().default(45_000),
+  AGENT_CONTINUATION_BUDGET_MS: z.coerce.number().int().positive().default(240_000),
+  AGENT_RUN_DEADLINE_MS: z.coerce.number().int().positive().default(600_000),
+  AGENT_APPROVAL_TTL_HOURS: z.coerce.number().positive().default(24),
+  AGENT_CONFIRMATION_TTL_HOURS: z.coerce.number().positive().default(1),
+  AGENT_HISTORY_BUDGET_TOKENS: z.coerce.number().int().positive().default(6_000),
+
   // Present only on Vercel
   VERCEL: z.string().optional(),
   VERCEL_ENV: z.enum(['production', 'preview', 'development']).optional(),
@@ -155,6 +167,22 @@ function buildJobsConfig(env: Env, publicBaseUrl: string): JobsConfig {
     : { dispatcher: 'inline', webhookUrl, signingKeys };
 }
 
+export interface AgentConfig {
+  maxPlanIterations: number;
+  maxToolCalls: number;
+  maxStepsPerPlan: number;
+  maxParallel: number;
+  toolTimeoutMs: number;
+  inlineBudgetMs: number;
+  continuationBudgetMs: number;
+  runDeadlineMs: number;
+  approvalTtlMs: number;
+  confirmationTtlMs: number;
+  historyBudgetTokens: number;
+  /** Single-executor lease on a run; must exceed the longest tool/LLM call. */
+  leaseMs: number;
+}
+
 export interface Config {
   nodeEnv: Env['NODE_ENV'];
   appEnv: Env['APP_ENV'];
@@ -167,6 +195,7 @@ export interface Config {
   database: { url: string; poolMax: number };
   llm: LlmConfig;
   jobs: JobsConfig;
+  agent: AgentConfig;
   auth: {
     absoluteTtlMs: number;
     idleTtlMs: number;
@@ -179,6 +208,7 @@ export interface Config {
     loginPerIp: { limit: number; windowSec: number };
     register: { limit: number; windowSec: number };
     api: { limit: number; windowSec: number };
+    agentRun: { limit: number; windowSec: number };
   };
 }
 
@@ -243,6 +273,20 @@ export function buildConfig(env: Env): Config {
     database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX },
     llm: buildLlmConfig(env),
     jobs: buildJobsConfig(env, env.PUBLIC_BASE_URL.replace(/\/$/, '')),
+    agent: {
+      maxPlanIterations: env.AGENT_MAX_PLAN_ITERATIONS,
+      maxToolCalls: env.AGENT_MAX_TOOL_CALLS,
+      maxStepsPerPlan: env.AGENT_MAX_STEPS_PER_PLAN,
+      maxParallel: env.AGENT_MAX_PARALLEL,
+      toolTimeoutMs: env.AGENT_TOOL_TIMEOUT_MS,
+      inlineBudgetMs: env.AGENT_INLINE_BUDGET_MS,
+      continuationBudgetMs: env.AGENT_CONTINUATION_BUDGET_MS,
+      runDeadlineMs: env.AGENT_RUN_DEADLINE_MS,
+      approvalTtlMs: env.AGENT_APPROVAL_TTL_HOURS * 3600_000,
+      confirmationTtlMs: env.AGENT_CONFIRMATION_TTL_HOURS * 3600_000,
+      historyBudgetTokens: env.AGENT_HISTORY_BUDGET_TOKENS,
+      leaseMs: 5 * 60_000,
+    },
     auth: {
       absoluteTtlMs: env.SESSION_ABSOLUTE_TTL_DAYS * DAY_MS,
       idleTtlMs: env.SESSION_IDLE_TTL_DAYS * DAY_MS,
@@ -256,6 +300,7 @@ export function buildConfig(env: Env): Config {
       loginPerIp: { limit: 30, windowSec: 60 },
       register: { limit: 5, windowSec: 60 },
       api: { limit: 300, windowSec: 60 },
+      agentRun: { limit: 20, windowSec: 60 },
     },
   };
 }

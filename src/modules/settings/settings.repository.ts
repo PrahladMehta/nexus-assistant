@@ -11,6 +11,7 @@ export type SettingsPatch = Partial<
     | 'digestEnabled'
     | 'digestLocalTime'
     | 'digestChannels'
+    | 'policyOverrides'
   >
 >;
 

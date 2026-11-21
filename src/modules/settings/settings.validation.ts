@@ -43,6 +43,19 @@ export const PatchSettingsBody = z
       .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Must be HH:MM in 24-hour time')
       .optional(),
     digestChannels: z.array(DigestChannel).min(1).max(5).optional(),
+    /** Replaces the whole map. Relaxing a tool below its default only works if the tool allows it. */
+    policyOverrides: z
+      .record(
+        z
+          .string()
+          .regex(
+            /^[a-z][a-z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/,
+            'Must be a tool name, e.g. calendar.createEvent',
+          ),
+        z.enum(['auto', 'confirm', 'approve']),
+      )
+      .refine((o) => Object.keys(o).length <= 50, 'At most 50 overrides')
+      .optional(),
   })
   .refine((body) => Object.keys(body).length > 0, 'Provide at least one setting to update');
 

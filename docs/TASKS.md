@@ -58,20 +58,22 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Tests (164 passing) + phase report
 
 ## Phase 4 — Agent harness
-- [ ] Migration: agent_runs, agent_steps, tool_calls, approvals
-- [ ] Tool types + registry (+ JSON Schema catalog)
-- [ ] Policy engine (+ overrides, relaxable, taint escalation)
-- [ ] Approval manager (args-hash binding, expiry)
-- [ ] Retry manager (classification, backoff, deferred retry)
-- [ ] State manager (state machine, leases, cancellation)
-- [ ] Executor (DAG, parallel, $ref resolution, timeouts)
-- [ ] Planner + plan validator + context manager
-- [ ] Verifier + final response composer (claims check)
-- [ ] Trace manager
-- [ ] Agent service (inline budget → outbox continuation)
-- [ ] Agent + approvals routes
-- [ ] Built-in tools: system.time, conversation.search
-- [ ] Tests + phase report
+- [x] Migration: agent_runs, agent_steps, tool_calls, approvals (+ messages.agent_run_id FK)
+- [x] Tool types + registry (+ JSON Schema catalog, registration checks)
+- [x] Policy engine (+ user overrides, relaxable, taint escalation, integration/permission deny)
+- [x] Approval manager (args-hash binding, expiry, confirm vs approve, audit)
+- [x] Retry handling (tool error classes, idempotent-only retries, unknown outcome, idempotency keys)
+- [x] State manager (leases, state machine, cancellation incl. in-flight abort, run deadline)
+- [x] Executor (DAG, parallel batches, $ref resolution, timeouts, tool-call budget)
+- [x] Planner + plan validator + context manager (untrusted-content quarantine)
+- [x] Verifier + final response composer (claims check, templated fallback)
+- [x] Trace (steps, tool calls, approvals, LLM usage) via GET /runs/:id/trace
+- [x] Agent service (inline budget → outbox continuation, checkpoint/resume, reconcile extension)
+- [x] Agent + approvals routes (idempotency key, 200/202, per-user run rate limit)
+- [x] Built-in tools: system.time, conversation.search
+- [x] Tests: 218 passing (23 unit + 31 workflow for the agent)
+- [ ] Live run against Gemini/Ollama — needs GEMINI_API_KEY or Ollama (user action)
+- [x] Phase report
 
 ## Phase 5 — Expenses
 - [ ] Migration + category seed

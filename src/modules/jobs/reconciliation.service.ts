@@ -36,7 +36,11 @@ export interface ReconcileReport {
   lostDeliveriesRedispatched: number;
   overdueJobsRequeued: number;
   purged: { outboxEvents: number; sessions: number; rateLimits: number };
+  /** Results of module-provided repair tasks (e.g. agent approvals/runs). */
+  extensions: Record<string, unknown>;
 }
+
+export type ReconcileExtension = () => Promise<unknown>;
 
 /**
  * Periodic repair (QStash schedule every 5 min). Postgres is the source of truth, so
@@ -44,6 +48,13 @@ export interface ReconcileReport {
  */
 export class ReconciliationService {
   private readonly opts: ReconcileOptions;
+  private readonly extensions = new Map<string, ReconcileExtension>();
+
+  /** Lets other modules add repair tasks without the jobs module depending on them. */
+  addExtension(name: string, task: ReconcileExtension): void {
+    if (this.extensions.has(name)) throw new Error(`Duplicate reconcile extension ${name}`);
+    this.extensions.set(name, task);
+  }
 
   constructor(
     private readonly db: Database,
@@ -145,6 +156,7 @@ export class ReconciliationService {
       .returning({ key: rateLimits.key });
 
     return {
+      extensions: await this.runExtensions(),
       staleRecovered: stale.retried.length,
       staleDeadLettered: stale.dead.length,
       redispatched: undispatched.length,
@@ -156,6 +168,20 @@ export class ReconciliationService {
         rateLimits: purgedLimits.length,
       },
     };
+  }
+
+  private async runExtensions(): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    for (const [name, task] of this.extensions) {
+      try {
+        out[name] = await task();
+      } catch (err) {
+        // One failing extension must not block the core repair work.
+        this.logger.error({ err, extension: name }, 'reconcile extension failed');
+        out[name] = { error: (err as Error).message };
+      }
+    }
+    return out;
   }
 
   private async findOverdueJobsWithoutLiveEvent(now: Date): Promise<ScheduledJobRow[]> {

@@ -6,3 +6,4 @@ export * from '../../modules/audit/audit.schema.js';
 export * from '../../core/security/rate-limit.schema.js';
 export * from '../../modules/conversations/conversations.schema.js';
 export * from '../../modules/jobs/jobs.schema.js';
+export * from '../../modules/agent/agent.schema.js';

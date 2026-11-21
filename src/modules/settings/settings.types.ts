@@ -7,6 +7,8 @@ export interface UserSettings {
   digestEnabled: boolean;
   digestLocalTime: string; // HH:MM
   digestChannels: string[];
+  /** Per-tool approval mode overrides (see agent policy engine). */
+  policyOverrides: Record<string, 'auto' | 'confirm' | 'approve'>;
   updatedAt: string;
 }
 
@@ -18,6 +20,7 @@ export function toUserSettings(row: UserSettingsRow): UserSettings {
     digestEnabled: row.digestEnabled,
     digestLocalTime: row.digestLocalTime.slice(0, 5),
     digestChannels: row.digestChannels,
+    policyOverrides: (row.policyOverrides ?? {}) as UserSettings['policyOverrides'],
     updatedAt: row.updatedAt.toISOString(),
   };
 }

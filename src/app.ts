@@ -41,6 +41,14 @@ import {
 } from './modules/jobs/webhook-verifier.js';
 import { webhooksRoutes } from './modules/jobs/webhooks.routes.js';
 import { systemPingEventHandler, systemPingJobType } from './modules/jobs/system.handlers.js';
+import type { LlmClient } from './modules/agent/llm/client.js';
+import { createLlmClient } from './modules/agent/llm/factory.js';
+import { ToolRegistry } from './modules/agent/tools/registry.js';
+import { conversationSearchTool, systemTimeTool } from './modules/agent/tools/builtin.js';
+import type { IntegrationProvider } from './modules/agent/tools/types.js';
+import { AgentRunner } from './modules/agent/runner.js';
+import { AgentService } from './modules/agent/agent.service.js';
+import { agentRoutes, approvalsRoutes } from './modules/agent/agent.routes.js';
 
 export interface AppDeps {
   config: Config;
@@ -51,6 +59,7 @@ export interface AppDeps {
   dispatcher?: Dispatcher;
   webhookVerifier?: WebhookVerifier;
   processorOptions?: Partial<EventProcessorOptions>;
+  llm?: LlmClient;
 }
 
 export interface Services {
@@ -65,6 +74,10 @@ export interface Services {
   processor: EventProcessor;
   scheduledJobs: ScheduledJobsService;
   reconciler: ReconciliationService;
+  llm: LlmClient;
+  tools: ToolRegistry;
+  runner: AgentRunner;
+  agent: AgentService;
 }
 
 const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
@@ -111,18 +124,56 @@ export function buildServices(deps: AppDeps): Services {
 
   if (dispatcher instanceof InlineDispatcher) dispatcher.attach((id) => processor.process(id));
 
+  const settings = new SettingsService(db, clock);
+  const conversations = new ConversationsService(db, clock);
+  const llm = deps.llm ?? createLlmClient(deps.config.llm);
+
+  // Agent tools: each module registers its own; the harness never changes.
+  const tools = new ToolRegistry().register(systemTimeTool).register(conversationSearchTool);
+
+  // No integrations exist yet (Phase 7 adds OAuth connections).
+  const connectedIntegrations = async (): Promise<ReadonlySet<IntegrationProvider>> => new Set();
+  const runner = new AgentRunner({
+    db,
+    clock,
+    logger,
+    llm,
+    registry: tools,
+    settings,
+    conversations,
+    outbox,
+    toolServices: { conversations },
+    config: deps.config.agent,
+    connectedIntegrations,
+  });
+  const agent = new AgentService(
+    db,
+    clock,
+    logger,
+    runner,
+    conversations,
+    outbox,
+    deps.config.agent,
+  );
+  registry.registerEvent(agent.continueHandler());
+  reconciler.addExtension('agent', () => agent.reconcile());
+
   return {
     audit: new AuditService(db),
     auth: new AuthService(db, clock, deps.config.auth),
     users: new UsersService(db, clock),
-    settings: new SettingsService(db, clock),
-    conversations: new ConversationsService(db, clock),
+    settings,
+    conversations,
     registry,
     dispatcher,
     outbox,
     processor,
     scheduledJobs,
     reconciler,
+    llm,
+    tools,
+    runner,
+    agent,
   };
 }
 
@@ -240,6 +291,22 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
   api.use('/users', usersRoutes({ users: services.users, guards }));
   api.use('/settings', settingsRoutes({ settings: services.settings, guards }));
   api.use('/conversations', conversationsRoutes({ conversations: services.conversations, guards }));
+
+  api.use(
+    '/agent',
+    agentRoutes({
+      agent: services.agent,
+      guards,
+      runRateLimit: rateLimitMiddleware(
+        limiter,
+        'agent:run',
+        rl.agentRun,
+        (req) => req.auth?.userId ?? null,
+        clock,
+      ),
+    }),
+  );
+  api.use('/approvals', approvalsRoutes({ agent: services.agent, guards }));
 
   app.use('/api', api);
   app.use(notFoundHandler);
