@@ -10,6 +10,7 @@ import type { Database } from './db/client.js';
 import type { Clock } from './core/time/clock.js';
 import type { Logger } from './core/logging/logger.js';
 import { createErrorHandler, notFoundHandler } from './core/http/error-handler.js';
+import { sendOk } from './core/http/response.js';
 import { originCheck } from './core/security/origin-check.js';
 import {
   RateLimiter,
@@ -19,7 +20,7 @@ import {
 } from './core/security/rate-limiter.js';
 import { AuditService } from './modules/audit/audit.service.js';
 import { AuthService } from './modules/auth/auth.service.js';
-import { requireAuth } from './modules/auth/auth.middleware.js';
+import { authOf, requireAuth } from './modules/auth/auth.middleware.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { UsersService } from './modules/users/users.service.js';
 import { usersRoutes } from './modules/users/users.routes.js';
@@ -67,6 +68,11 @@ import { GmailService } from './modules/gmail/gmail.service.js';
 import { gmailTools } from './modules/gmail/gmail.tools.js';
 import { CalendarService } from './modules/calendar/calendar.service.js';
 import { calendarTools } from './modules/calendar/calendar.tools.js';
+import { createEmbedder, type Embedder } from './modules/memory/embeddings.js';
+import { KnowledgeService, MemoryService } from './modules/memory/memory.service.js';
+import { memoryTools } from './modules/memory/memory.tools.js';
+import { memoryRoutes } from './modules/memory/memory.routes.js';
+import { DigestService } from './modules/digest/digest.service.js';
 import { ValidationError } from './core/errors/app-error.js';
 import { DateTime } from 'luxon';
 
@@ -86,6 +92,7 @@ export interface AppDeps {
   webFetcher?: SafeFetcher;
   /** Gmail Message-ID lookup back-off (tests shorten it). */
   gmailLookupDelaysMs?: number[];
+  embedder?: Embedder;
 }
 
 export interface Services {
@@ -111,6 +118,9 @@ export interface Services {
   web: WebReader;
   gmail: GmailService;
   calendar: CalendarService;
+  memory: MemoryService;
+  knowledge: KnowledgeService;
+  digest: DigestService;
 }
 
 const REQUEST_ID_SHAPE = /^[A-Za-z0-9._-]{8,64}$/;
@@ -207,6 +217,41 @@ export function buildServices(deps: AppDeps): Services {
   const calendar = new CalendarService(integrations, deps.fetchFn);
   for (const tool of calendarTools) tools.register(tool);
 
+  const embedder = deps.embedder ?? createEmbedder(deps.config, deps.fetchFn);
+  const memory = new MemoryService(db, clock, logger, embedder);
+  const knowledge = new KnowledgeService(db, logger, embedder);
+  for (const tool of memoryTools) tools.register(tool);
+  reconciler.addExtension('memoryEmbeddings', () => memory.embedMissing());
+
+  const digest = new DigestService({
+    db,
+    clock,
+    logger,
+    settings,
+    conversations,
+    expenses,
+    reminders,
+    integrations,
+    calendar,
+    gmail,
+    jobs: scheduledJobs,
+    outbox,
+  });
+  registry.registerJobType(digest.jobType());
+  settings.addValidator(async (userId, patch) => {
+    if (
+      patch.digestChannels?.includes('email') &&
+      !(await integrations.connected(userId)).has('google')
+    ) {
+      throw new ValidationError('Email digests need a connected Google account', [
+        { path: 'digestChannels', message: 'Connect Google first' },
+      ]);
+    }
+  });
+  settings.onUpdated(async (userId, saved) => {
+    await digest.syncSchedule(userId, saved);
+  });
+
   // Email reminders go to the user's own Google address (no approval: it's to themselves).
   reminders.registerChannel({
     name: 'email',
@@ -251,7 +296,19 @@ export function buildServices(deps: AppDeps): Services {
     settings,
     conversations,
     outbox,
-    toolServices: { conversations, expenses, reminders, notion, web, gmail, calendar },
+    toolServices: {
+      conversations,
+      expenses,
+      reminders,
+      notion,
+      web,
+      gmail,
+      calendar,
+      memory,
+      knowledge,
+    },
+    memories: async (userId, query) =>
+      (await memory.relevant(userId, query, 8)).map((m) => ({ kind: m.kind, content: m.content })),
     config: deps.config.agent,
     connectedIntegrations,
   });
@@ -290,6 +347,9 @@ export function buildServices(deps: AppDeps): Services {
     web,
     gmail,
     calendar,
+    memory,
+    knowledge,
+    digest,
   };
 }
 
@@ -426,6 +486,14 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
   api.use('/expenses', expensesRoutes({ expenses: services.expenses, guards }));
   api.use('/reminders', remindersRoutes({ reminders: services.reminders, guards }));
   api.use('/integrations', integrationsRoutes({ integrations: services.integrations, guards }));
+  api.use('/memories', memoryRoutes({ memory: services.memory, guards }));
+  const digestRouter = express.Router();
+  digestRouter.use(...guards);
+  /** Builds today's digest without delivering it. */
+  digestRouter.get('/preview', async (req, res) => {
+    sendOk(req, res, { digest: await services.digest.build(authOf(req).userId) });
+  });
+  api.use('/digest', digestRouter);
 
   app.use('/api', api);
   app.use(notFoundHandler);

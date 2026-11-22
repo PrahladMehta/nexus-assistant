@@ -64,6 +64,20 @@
       "when": 1795296090547,
       "tag": "0008_integrations",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795321983669,
+      "tag": "0009_pgvector",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795321985238,
+      "tag": "0010_memory_knowledge",
+      "breakpoints": true
     }
   ]
 }

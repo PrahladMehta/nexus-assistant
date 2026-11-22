@@ -45,6 +45,9 @@ const EnvSchema = z.object({
   GEMINI_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta'),
   GEMINI_PLANNER_MODEL: z.string().min(1).default('gemini-2.5-pro'),
   GEMINI_FAST_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  EMBEDDING_PROVIDER: z.enum(['ollama', 'gemini', 'scripted']).default('ollama'),
+  OLLAMA_EMBED_MODEL: z.string().min(1).default('nomic-embed-text'),
+  GEMINI_EMBED_MODEL: z.string().min(1).default('gemini-embedding-001'),
 
   JOB_DISPATCHER: z.enum(['inline', 'qstash']).default('inline'),
   QSTASH_URL: z.url().default('https://qstash.upstash.io'),
@@ -202,6 +205,7 @@ export interface Config {
   isVercel: boolean;
   database: { url: string; poolMax: number };
   llm: LlmConfig;
+  embeddings: { provider: 'ollama' | 'gemini' | 'scripted'; model: string };
   jobs: JobsConfig;
   agent: AgentConfig;
   encryption: { keys: string; current: string };
@@ -287,6 +291,15 @@ export function buildConfig(env: Env): Config {
     isVercel,
     database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX },
     llm: buildLlmConfig(env),
+    embeddings: {
+      provider: env.EMBEDDING_PROVIDER,
+      model:
+        env.EMBEDDING_PROVIDER === 'gemini'
+          ? env.GEMINI_EMBED_MODEL
+          : env.EMBEDDING_PROVIDER === 'scripted'
+            ? 'scripted-embed'
+            : env.OLLAMA_EMBED_MODEL,
+    },
     jobs: buildJobsConfig(env, env.PUBLIC_BASE_URL.replace(/\/$/, '')),
     encryption: { keys: env.ENCRYPTION_KEYS, current: env.ENCRYPTION_KEY_CURRENT },
     integrations: {

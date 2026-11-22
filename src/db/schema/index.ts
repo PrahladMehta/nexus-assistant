@@ -10,3 +10,4 @@ export * from '../../modules/agent/agent.schema.js';
 export * from '../../modules/expenses/expenses.schema.js';
 export * from '../../modules/reminders/reminders.schema.js';
 export * from '../../modules/integrations/integrations.schema.js';
+export * from '../../modules/memory/memory.schema.js';

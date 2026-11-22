@@ -85,6 +85,8 @@ export interface AgentRunnerDeps {
   toolServices: ToolServices;
   config: AgentConfig;
   connectedIntegrations: (userId: string) => Promise<ReadonlySet<IntegrationProvider>>;
+  /** Long-term memories relevant to the request (optional). */
+  memories?: (userId: string, query: string) => Promise<{ kind: string; content: string }[]>;
 }
 
 /**
@@ -311,6 +313,15 @@ export class AgentRunner {
     const steps = await this.repo.stepsForRun(run.id);
     const history = await this.d.conversations.recentHistory(run.userId, run.conversationId, 30);
     const connected = await this.d.connectedIntegrations(run.userId);
+    const memories = this.d.memories
+      ? await this.d.memories(run.userId, run.input).catch((err: unknown) => {
+          this.d.logger.warn(
+            { err, runId: run.id },
+            'memory lookup failed; planning without memories',
+          );
+          return [];
+        })
+      : [];
     const catalog = this.d.registry.catalog(
       (t) => !t.requiresIntegration || connected.has(t.requiresIntegration),
     );
@@ -334,6 +345,7 @@ export class AgentRunner {
           maxIterations: this.d.config.maxPlanIterations,
           historyBudgetTokens: this.d.config.historyBudgetTokens,
           planProblems: problems,
+          memories,
         }),
       });
       usage = {

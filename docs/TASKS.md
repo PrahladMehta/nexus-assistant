@@ -129,12 +129,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Phase report
 
 ## Phase 10 — Memory, digest, pgvector
-- [ ] Migration: vector, memories, knowledge_chunks (HNSW)
-- [ ] Embedding providers (Gemini, Ollama)
-- [ ] Memories API + tools + context retrieval
-- [ ] Knowledge ingestion (URLs, Notion pages)
-- [ ] Daily digest workflow + scheduling
-- [ ] Tests + phase report
+- [x] Migrations: vector extension, memories, knowledge_chunks (HNSW cosine indexes)
+- [x] Embedding providers (Ollama nomic-embed-text / Gemini gemini-embedding-001 @768, normalised); failures never block saves; reconcile backfills
+- [x] Memories: remember (dedupe by text + similarity), relevant (pinned + semantic, text fallback), list/update/forget; /api/memories (GET/POST/PATCH/DELETE)
+- [x] Memories injected into the planner prompt; secrets refused; memory writes need confirmation in tainted runs (confirmIfTainted)
+- [x] Knowledge chunks: chunking with overlap, per-source re-index, semantic search; saved URL summaries + created notes indexed
+- [x] Tools: memory.remember, memory.recall, memory.forget (confirm), knowledge.search
+- [x] Daily digest: calendar, reminders, unread email, spending; deterministic (no LLM); per-user recurring job at local time (DST-safe); in-app once per day + optional email; /api/digest/preview
+- [x] Tests: 378 passing
+- [x] Phase report
 
 ## Phase 11 — Hardening & deployment
 - [ ] OpenTelemetry + Langfuse (redacted)

@@ -19,7 +19,31 @@ export class SettingsService {
     return toUserSettings(row);
   }
 
+  private readonly validators: ((userId: string, patch: PatchSettingsBody) => Promise<void>)[] = [];
+  private readonly listeners: ((userId: string, settings: UserSettings) => Promise<void>)[] = [];
+
+  /** Cross-module checks (e.g. email digests need Google) run before saving. */
+  addValidator(fn: (userId: string, patch: PatchSettingsBody) => Promise<void>): void {
+    this.validators.push(fn);
+  }
+
+  /** Reactions to saved changes (e.g. rescheduling the daily digest). */
+  onUpdated(fn: (userId: string, settings: UserSettings) => Promise<void>): void {
+    this.listeners.push(fn);
+  }
+
   async update(
+    userId: string,
+    patch: PatchSettingsBody,
+    ctx: RequestContext,
+  ): Promise<UserSettings> {
+    for (const validate of this.validators) await validate(userId, patch);
+    const saved = await this.save(userId, patch, ctx);
+    for (const listener of this.listeners) await listener(userId, saved);
+    return saved;
+  }
+
+  private async save(
     userId: string,
     patch: PatchSettingsBody,
     ctx: RequestContext,

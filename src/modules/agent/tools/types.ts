@@ -9,6 +9,7 @@ import type { NotionService } from '../../notion/notion.service.js';
 import type { WebReader } from '../../web/web-reader.js';
 import type { GmailService } from '../../gmail/gmail.service.js';
 import type { CalendarService } from '../../calendar/calendar.service.js';
+import type { KnowledgeService, MemoryService } from '../../memory/memory.service.js';
 import type { UserSettings } from '../../settings/settings.types.js';
 import type { LlmClient } from '../llm/client.js';
 
@@ -34,6 +35,8 @@ export interface ToolServices {
   web: WebReader;
   gmail: GmailService;
   calendar: CalendarService;
+  memory: MemoryService;
+  knowledge: KnowledgeService;
 }
 
 export interface ToolContext {
@@ -83,6 +86,8 @@ export interface ToolDefinition<I extends z.ZodType = z.ZodType, O extends z.Zod
   crossesTrustBoundary?: boolean;
   /** Returns untrusted external content (web pages, emails). Marks the run tainted. */
   ingestsUntrustedContent?: boolean;
+  /** Writes that shape future runs (memories): confirm if the run read untrusted content. */
+  confirmIfTainted?: boolean;
   /** Safe to call again with the same arguments after an unclear failure. */
   idempotent: boolean;
   timeoutMs?: number;

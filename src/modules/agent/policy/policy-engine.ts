@@ -79,6 +79,13 @@ export function evaluatePolicy(input: PolicyInput): PolicyDecision {
     if (mode !== before) reasons.push('escalated: run read untrusted external content');
   }
 
+  if (input.tainted && tool.confirmIfTainted) {
+    const before = mode;
+    mode = stricter(mode, 'confirm');
+    if (mode !== before)
+      reasons.push('escalated: persistent write after reading untrusted content');
+  }
+
   if (mode === 'auto') return { decision: 'allow', mode, reasons };
   if (mode === 'confirm') return { decision: 'confirm', mode, reasons };
   return { decision: 'approve', mode, reasons };

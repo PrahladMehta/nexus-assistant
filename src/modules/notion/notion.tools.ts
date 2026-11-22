@@ -98,7 +98,21 @@ export const notionCreateTool: ToolDefinition<typeof CreateInput, typeof PageRef
   sideEffect: 'external',
   // Notion has no idempotency keys: never retried blindly (a timeout is an unknown outcome).
   idempotent: false,
-  handler: async (args, ctx) => ctx.services.notion.createPage(ctx.userId, args, ctx.signal),
+  handler: async (args, ctx) => {
+    const page = await ctx.services.notion.createPage(ctx.userId, args, ctx.signal);
+    if (args.content) {
+      await ctx.services.knowledge
+        .index(ctx.userId, {
+          sourceType: 'notion_page',
+          sourceId: page.id,
+          sourceUrl: page.url,
+          title: args.title,
+          text: args.content,
+        })
+        .catch((err: unknown) => ctx.logger.warn({ err }, 'knowledge indexing failed'));
+    }
+    return page;
+  },
 };
 
 const UpdateInput = z.object({
@@ -205,6 +219,16 @@ export const notionSaveUrlTool: ToolDefinition<typeof SaveInput, typeof SaveOut>
       { title: args.title ?? summary.title, content, parentPageId: args.parentPageId },
       ctx.signal,
     );
+    // Best effort: make the saved summary findable with knowledge.search later.
+    await ctx.services.knowledge
+      .index(ctx.userId, {
+        sourceType: 'url',
+        sourceId: page.url,
+        sourceUrl: page.url,
+        title: args.title ?? summary.title,
+        text: [summary.summary, ...summary.keyPoints].join('\n'),
+      })
+      .catch((err: unknown) => ctx.logger.warn({ err }, 'knowledge indexing failed'));
     return {
       ...created,
       sourceUrl: page.url,

@@ -22,6 +22,7 @@ export default defineConfig({
       // Fixed test-only key (never used outside tests).
       ENCRYPTION_KEYS: 'v1:dGVzdC1vbmx5LWtleS1ub3QtZm9yLXByb2R1Y3Rpb24=',
       ENCRYPTION_KEY_CURRENT: 'v1',
+      EMBEDDING_PROVIDER: 'scripted',
     },
   },
 });

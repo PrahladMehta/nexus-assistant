@@ -248,6 +248,12 @@ Approvals store `tool_name`, the exact `args`, `args_hash`, a human-readable `ac
 - **Idempotent create:** the event id is `sha256(idempotency key)` (hex is valid base32hex). A retry that gets 409 returns the existing event. A delete that gets 410 counts as already done.
 - **All-day events:** the API and agent use an *inclusive* end date, converted to Google's exclusive end date in both directions.
 
+## 10d. Memory (Phase 10)
+
+- **What the planner sees:** the planner's system prompt gets "What you remember about the user": pinned memories plus up to 8 relevant to the request (pgvector cosine, with a text fallback). A failed memory lookup never blocks planning.
+- **Protection against injected memories:** `memory.remember` has `confirmIfTainted`. After untrusted content was read, a new memory needs the user's confirmation, because a planted memory would influence every future run.
+- **Secrets:** content that looks like a password, PIN or card number is refused.
+
 ## 11. Testing strategy
 
 - `ScriptedProvider` replays planned LLM responses per test, which makes the harness deterministic.

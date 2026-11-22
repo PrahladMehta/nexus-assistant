@@ -29,8 +29,8 @@ export const CurrencyCode = z
     'Must be a supported ISO 4217 code in upper case, e.g. INR',
   );
 
-/** Channels available so far; `email` is added with the Gmail integration (Phase 8). */
-export const DigestChannel = z.enum(['in_app']);
+/** in_app = Daily digest conversation; email = to the user's own Google address (needs Google). */
+export const DigestChannel = z.enum(['in_app', 'email']);
 
 export const PatchSettingsBody = z
   .strictObject({

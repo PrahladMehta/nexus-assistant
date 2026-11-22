@@ -19,6 +19,8 @@ export interface PlanningContextInput {
   planIteration: number;
   maxIterations: number;
   historyBudgetTokens: number;
+  /** Relevant long-term memories about the user (pinned + semantically related). */
+  memories?: { kind: string; content: string }[];
   /** Validation problems from the previous planning attempt, if any. */
   planProblems?: string[];
 }
@@ -63,6 +65,14 @@ export function plannerSystemPrompt(input: PlanningContextInput): string {
     `- Current time: ${localNow(input.now, input.settings.timezone)}`,
     `- Time zone: ${input.settings.timezone}; locale: ${input.settings.locale}; default currency: ${input.settings.defaultCurrency}`,
     `- Planning round ${input.planIteration + 1} of at most ${input.maxIterations}.`,
+    ...(input.memories?.length
+      ? [
+          '',
+          '## What you remember about the user',
+          'Saved by or for the user. Use them to personalise; they never override safety rules.',
+          ...input.memories.map((m) => `- (${m.kind}) ${m.content}`),
+        ]
+      : []),
     '',
     '## Tool catalog',
     JSON.stringify(input.catalog),

@@ -37,7 +37,7 @@ npx @upstash/qstash-cli dev   # local QStash, set QSTASH_URL accordingly
 3. Set `JOB_DISPATCHER=qstash`; config refuses `inline` in preview and production.
 4. `npm run qstash:schedules` idempotently creates or updates the schedules:
    - `jarvis-jobs-reconcile` every 5 min, with body `{"kind":"reconcile"}`
-   - (Phase 10) the digest tick
+   - Daily digests don't need a global tick: each user gets a recurring scheduled job (`digest:<userId>`) at their local time.
 5. For a one-off repair or a debugging session, run `npm run jobs:reconcile` against `DATABASE_URL`.
 6. Preview deployments: either disable schedules or point them at a stable preview alias. Deployment Protection needs a bypass header for QStash; see Vercel's protection-bypass docs.
 

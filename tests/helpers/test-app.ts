@@ -31,6 +31,7 @@ export function createTestContext(
       | 'fetchFn'
       | 'webFetcher'
       | 'gmailLookupDelaysMs'
+      | 'embedder'
     >
   > = {},
 ): TestContext {
