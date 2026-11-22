@@ -4,7 +4,7 @@ Node.js + Express 5 + TypeScript + PostgreSQL (Neon) + Drizzle backend with a
 custom AI agent harness, a tool registry, a policy/approval engine and a
 transactional outbox (QStash delivery).
 
-Status: **Phase 10 complete** (foundation, auth, conversations, LLM layer, outbox + scheduled jobs, agent harness, expenses, reminders, integrations + Notion + web reading, Gmail, Calendar, memory + digest + semantic search). See [docs/TASKS.md](docs/TASKS.md).
+Status: **All 11 phases implemented.** Production deployment needs your accounts and secrets (see docs/DEPLOYMENT.md).
 
 ## Quick start
 
@@ -16,6 +16,7 @@ npm run db:migrate
 npm run dev              # http://localhost:3000/api/health
 npm test                 # uses the jarvis_test database
 npm run llm:smoke        # one structured prompt against LLM_PROVIDER (Ollama or Gemini)
+npm run e2e              # end-to-end smoke test against E2E_BASE_URL (default localhost:3000)
 ```
 
 ## API (so far)

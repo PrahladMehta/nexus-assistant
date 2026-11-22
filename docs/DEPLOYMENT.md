@@ -49,11 +49,29 @@ npx @upstash/qstash-cli dev   # local QStash, set QSTASH_URL accordingly
   - Keep `v1` until every row has been rotated.
 - **Google:** OAuth client (Web) with `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Scopes requested: `openid email gmail.readonly gmail.compose gmail.send calendar.events`; Calendar is requested up front so Phase 9 doesn't need a second consent. Access is offline with PKCE. Redirect `${PUBLIC_BASE_URL}/api/integrations/google/callback`. Sensitive scopes need Google verification before a public launch; personal use works in Testing mode with listed test users.
 
+## CI/CD
+
+- `.github/workflows/ci.yml`:
+  - **test job:** typecheck, lint, Prettier check, all tests against a `pgvector/pgvector:pg17` service, build, and `npm audit --omit=dev --audit-level=high`.
+  - **migrate-production job:** runs on pushes to `main` after the tests pass. It applies migrations using the `DATABASE_URL_UNPOOLED` secret in the `production` environment, and is skipped if that secret isn't set.
+- **Vercel** builds and deploys on push through its Git integration. Migrations run in CI, never in the build or at runtime.
+- **Least-privilege runtime role:**
+  - Run `psql "$DATABASE_URL_UNPOOLED" -v app_password="'…'" -f scripts/sql/least-privilege.sql` once per environment.
+  - Then set `DATABASE_URL` to the pooled URL for `jarvis_app`.
+- **E2E smoke test after each deploy:** `E2E_BASE_URL=https://<deployment> npm run e2e`. Add `E2E_RUN_AGENT=1` once an LLM key is configured.
+  - Registration must be enabled on the target.
+  - For production, run it once before you set `REGISTRATION_ENABLED=false`, or run it against a preview.
+
 ## Observability
 
-- Logs: pino JSON → Vercel logs.
-- Traces: OpenTelemetry (`@vercel/otel` or OTLP exporter) → configured backend.
-- LLM: Langfuse (`LANGFUSE_*`), with redaction applied first.
+- **Logs:** pino JSON goes to Vercel logs, with headers and secrets redacted. Every line carries the request id.
+- **Traces:**
+  - Set `OTEL_EXPORTER_OTLP_ENDPOINT` (and optionally `OTEL_EXPORTER_OTLP_HEADERS=key=value,…` and `OTEL_SERVICE_NAME`) to export spans over OTLP/HTTP to any backend (Grafana, Honeycomb, Datadog, …).
+  - Spans: `HTTP <METHOD> <route>`, `agent.drive`, `tool.<name>` and `llm.generate`, with token counts. They are correlated by request and run id and carry no user content.
+  - On Vercel, spans are flushed after the response (`waitUntil`).
+- **LLM analytics:** set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` (and `LANGFUSE_BASE_URL` if self-hosted).
+  - One trace is sent per agent run, with one generation per model call: model, tokens, latency and status.
+  - Prompts and outputs are never exported, and users are pseudonymised.
 
 ## Release checklist
 

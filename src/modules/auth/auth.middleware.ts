@@ -2,6 +2,7 @@ import type { Request, RequestHandler, Response } from 'express';
 import type { Config } from '../../config/env.js';
 import { UnauthenticatedError } from '../../core/errors/app-error.js';
 import type { AuthService } from './auth.service.js';
+import { annotateObs } from '../../core/observability/context.js';
 import type { IssuedSession } from './auth.types.js';
 
 export function extractToken(
@@ -25,6 +26,7 @@ export function requireAuth(auth: AuthService, config: Config['auth']): RequestH
     if (!found) throw new UnauthenticatedError();
     const ctx = await auth.authenticate(found.token, found.via);
     req.auth = { userId: ctx.userId, sessionId: ctx.sessionId, via: ctx.via };
+    annotateObs({ userId: ctx.userId });
     next();
   };
 }

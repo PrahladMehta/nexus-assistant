@@ -98,3 +98,20 @@ HTTP server, per-tool, per-LLM call and per-run deadlines (see `AI_AGENT_DESIGN.
 ## 13. Audit logging
 
 Logged events: login/logout/failed login, session revocation, settings changes, integration connect/disconnect, approval decisions, every external side effect (email sent, calendar change, Notion write), expense deletion, reminder cancellation, webhook signature failures, and dead-lettered jobs.
+
+## 14. Phase 11 security review (results)
+
+| Area | Status | Evidence |
+|---|---|---|
+| Every non-public endpoint needs a session | ✅ | `tests/integration/hardening.test.ts` covers 43 protected endpoints and expects 401 for each |
+| Cross-user access (IDOR) | ✅ | Per-module isolation tests (conversations, expenses, reminders, approvals, memories, integrations) |
+| API responses are not cacheable | ✅ | `Cache-Control: no-store` on all `/api/*` responses |
+| Security headers | ✅ | helmet defaults, `x-powered-by` off; checked by the E2E smoke test |
+| Secrets never reach client, LLM or logs | ✅ | Token tests (encrypted at rest, absent from responses and prompts); pino redaction; span attributes carry no content (tested) |
+| Third-party telemetry | ✅ | Langfuse receives metadata only (model, tokens, latency, status) with a pseudonymous user id; no prompts or outputs (tested) |
+| Prompt injection | ✅ | Quarantined analysis, taint escalation for third-party actions and memory writes, approval binding to argument hashes (tested for web, email, calendar, memory) |
+| SSRF | ✅ | Private/reserved ranges, IPv4-mapped IPv6, rebinding, redirects (unit-tested and checked live) |
+| Least-privilege DB role | ✅ | `scripts/sql/least-privilege.sql` (no DDL; `audit_logs` append-only; verified locally: UPDATE is denied) |
+| Dependency audit | ✅ prod / ⚠️ dev | `npm audit --omit=dev`: 0 issues. Dev only: 4 moderate in an esbuild copy inside drizzle-kit, affecting esbuild's dev server, which we don't use |
+| Webhook replay | Accepted risk | A signature is valid for about 5 minutes; handlers are idempotent and re-read state |
+| Rate limits | ✅ | Postgres counters for login, register, API and agent runs. Add Vercel Firewall rules for volumetric attacks |

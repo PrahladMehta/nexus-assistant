@@ -73,6 +73,9 @@ import { KnowledgeService, MemoryService } from './modules/memory/memory.service
 import { memoryTools } from './modules/memory/memory.tools.js';
 import { memoryRoutes } from './modules/memory/memory.routes.js';
 import { DigestService } from './modules/digest/digest.service.js';
+import { LangfuseExporter } from './core/observability/langfuse.js';
+import { flushTracing, httpTracing, setupTracing } from './core/observability/tracing.js';
+import { waitUntil } from '@vercel/functions';
 import { ValidationError } from './core/errors/app-error.js';
 import { DateTime } from 'luxon';
 
@@ -169,7 +172,22 @@ export function buildServices(deps: AppDeps): Services {
 
   const settings = new SettingsService(db, clock);
   const conversations = new ConversationsService(db, clock);
-  const llm = deps.llm ?? createLlmClient(deps.config.llm);
+  const obsCfg = deps.config.observability;
+  setupTracing({
+    endpoint: obsCfg.otlpEndpoint,
+    serviceName: obsCfg.serviceName,
+    environment: deps.config.appEnv,
+    headers: obsCfg.otlpHeaders,
+  });
+  const langfuse = obsCfg.langfuse ? new LangfuseExporter(obsCfg.langfuse, logger) : null;
+  const llm =
+    deps.llm ??
+    createLlmClient(deps.config.llm, {
+      observer: (record) => {
+        logger.debug({ llm: record }, 'llm call');
+        langfuse?.llmCall(record);
+      },
+    });
 
   // Agent tools: each module registers its own; the harness never changes.
   const expenses = new ExpensesService(db, clock, settings);
@@ -307,6 +325,9 @@ export function buildServices(deps: AppDeps): Services {
       memory,
       knowledge,
     },
+    afterDrive: async () => {
+      await Promise.all([langfuse?.flush(), flushTracing()]);
+    },
     memories: async (userId, query) =>
       (await memory.relevant(userId, query, 8)).map((m) => ({ kind: m.kind, content: m.content })),
     config: deps.config.agent,
@@ -388,6 +409,12 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
       autoLogging: { ignore: (req) => req.url === '/api/health' },
     }),
   );
+  // Correlation context + one span per request; on Vercel, flush spans after the response.
+  app.use(
+    httpTracing(() => {
+      if (config.isVercel) waitUntil(flushTracing());
+    }),
+  );
   app.use(helmet());
 
   // Webhooks: server-to-server, signature-verified over the RAW body — mounted before
@@ -436,6 +463,11 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
 
   // ── Routes ──────────────────────────────────────────────────────
   const api = express.Router();
+  // API responses are per-user and often sensitive: never cache them.
+  api.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   api.use('/health', healthRoutes({ db }));
   api.use(
     '/auth',

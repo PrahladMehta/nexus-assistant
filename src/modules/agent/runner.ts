@@ -41,6 +41,8 @@ import {
   type ToolServices,
 } from './tools/types.js';
 import { AppError } from '../../core/errors/app-error.js';
+import { withObs } from '../../core/observability/context.js';
+import { withSpan } from '../../core/observability/tracing.js';
 
 export const AGENT_CONTINUE_EVENT = 'agent.run.continue';
 
@@ -87,6 +89,8 @@ export interface AgentRunnerDeps {
   connectedIntegrations: (userId: string) => Promise<ReadonlySet<IntegrationProvider>>;
   /** Long-term memories relevant to the request (optional). */
   memories?: (userId: string, query: string) => Promise<{ kind: string; content: string }[]>;
+  /** Called after every drive (e.g. flush telemetry before a serverless invocation ends). */
+  afterDrive?: () => Promise<void>;
 }
 
 /**
@@ -126,6 +130,28 @@ export class AgentRunner {
     runId: string,
     budgetMs: number,
     opts: { includeAwaiting?: boolean } = {},
+  ): Promise<DriveOutcome> {
+    try {
+      return await withObs({ runId }, () =>
+        withSpan(
+          'agent.drive',
+          { 'jarvis.run_id': runId, 'agent.budget_ms': budgetMs },
+          async (span) => {
+            const outcome = await this.driveInner(runId, budgetMs, opts);
+            span.setAttributes({ 'agent.status': outcome.status, 'agent.drove': outcome.drove });
+            return outcome;
+          },
+        ),
+      );
+    } finally {
+      await this.d.afterDrive?.().catch(() => undefined);
+    }
+  }
+
+  private async driveInner(
+    runId: string,
+    budgetMs: number,
+    opts: { includeAwaiting?: boolean },
   ): Promise<DriveOutcome> {
     const owner = `agent_${randomUUID()}`;
     const leased = await this.repo.acquireLease(
@@ -448,7 +474,13 @@ export class AgentRunner {
     }, 500);
     try {
       await Promise.all(
-        batch.map((step) => this.executeStep(run, step, current, settings, controller.signal)),
+        batch.map((step) =>
+          withSpan(
+            `tool.${step.toolName}`,
+            { 'tool.name': step.toolName ?? '', 'tool.step': step.stepKey },
+            () => this.executeStep(run, step, current, settings, controller.signal),
+          ),
+        ),
       );
     } finally {
       clearInterval(watcher);

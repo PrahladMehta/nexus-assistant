@@ -140,9 +140,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done (real implementation + tes
 - [x] Phase report
 
 ## Phase 11 — Hardening & deployment
-- [ ] OpenTelemetry + Langfuse (redacted)
-- [ ] Route-by-route authz tests, dependency audit, header review
-- [ ] GitHub Actions CI + Neon branch migrations
-- [ ] Production deploy + QStash schedules
-- [ ] E2E suite on preview
-- [ ] Final report
+- [x] OpenTelemetry tracing (HTTP, agent run, tool, LLM spans; correlation context; OTLP export; flush on Vercel)
+- [x] Langfuse export of LLM call metadata (no content; pseudonymous users)
+- [x] Route-by-route authz test (43 protected endpoints), no-store caching, header checks
+- [x] Least-privilege DB role script (append-only audit log), verified locally
+- [x] Dependency audit (prod: 0; dev: 4 moderate in drizzle-kit's bundled esbuild — not used at runtime)
+- [x] GitHub Actions CI (typecheck, lint, format, tests with pgvector Postgres, build, audit) + production migrations job
+- [x] E2E smoke script (`npm run e2e`), passing against a locally running build
+- [ ] Production deploy (Vercel + Neon + QStash + OAuth apps + LLM key) — needs your accounts and secrets
+- [ ] E2E against a preview/production URL with a live LLM (`E2E_RUN_AGENT=1`) — after deploy
+- [x] Final report

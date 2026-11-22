@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { LlmError } from './errors.js';
+import { withSpan } from '../../../core/observability/tracing.js';
 import { describeZodIssues, extractJson, toLlmJsonSchema } from './json.js';
 import type {
   LlmCallRecord,
@@ -179,15 +180,31 @@ export class LlmClient {
         });
 
       try {
-        const response = await this.provider.generate({
-          modelRole: req.modelRole,
-          messages: req.messages,
-          jsonSchema,
-          temperature: req.temperature,
-          maxOutputTokens: req.maxOutputTokens,
-          signal,
-          model,
-        });
+        const response = await withSpan(
+          'llm.generate',
+          {
+            'llm.provider': this.provider.name,
+            'llm.model': model,
+            'llm.role': req.modelRole,
+            'llm.attempt': attempt,
+          },
+          async (span) => {
+            const r = await this.provider.generate({
+              modelRole: req.modelRole,
+              messages: req.messages,
+              jsonSchema,
+              temperature: req.temperature,
+              maxOutputTokens: req.maxOutputTokens,
+              signal,
+              model,
+            });
+            span.setAttributes({
+              'llm.input_tokens': r.usage.inputTokens,
+              'llm.output_tokens': r.usage.outputTokens,
+            });
+            return r;
+          },
+        );
         record({ usage: response.usage, finishReason: response.finishReason });
         return { response, usage: response.usage, calls: attempt };
       } catch (raw) {

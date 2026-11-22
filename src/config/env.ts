@@ -63,6 +63,13 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
+  OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
+  OTEL_SERVICE_NAME: z.string().default('jarvis-api'),
+  LANGFUSE_PUBLIC_KEY: z.string().optional(),
+  LANGFUSE_SECRET_KEY: z.string().optional(),
+  LANGFUSE_BASE_URL: z.url().default('https://cloud.langfuse.com'),
+
   AGENT_MAX_PLAN_ITERATIONS: z.coerce.number().int().min(1).max(20).default(5),
   AGENT_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(100).default(20),
   AGENT_MAX_STEPS_PER_PLAN: z.coerce.number().int().min(1).max(20).default(10),
@@ -208,6 +215,12 @@ export interface Config {
   embeddings: { provider: 'ollama' | 'gemini' | 'scripted'; model: string };
   jobs: JobsConfig;
   agent: AgentConfig;
+  observability: {
+    otlpEndpoint?: string;
+    otlpHeaders: Record<string, string>;
+    serviceName: string;
+    langfuse: { baseUrl: string; publicKey: string; secretKey: string } | null;
+  };
   encryption: { keys: string; current: string };
   integrations: {
     notion: { clientId: string; clientSecret: string; apiBaseUrl: string } | null;
@@ -316,6 +329,24 @@ export function buildConfig(env: Env): Config {
           ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
           : null,
       callbackBaseUrl: `${env.PUBLIC_BASE_URL.replace(/\/$/, '')}/api/integrations`,
+    },
+    observability: {
+      otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+      otlpHeaders: Object.fromEntries(
+        (env.OTEL_EXPORTER_OTLP_HEADERS ?? '')
+          .split(',')
+          .map((pair) => pair.split('=').map((s) => s.trim()))
+          .filter((kv): kv is [string, string] => kv.length === 2 && Boolean(kv[0])),
+      ),
+      serviceName: env.OTEL_SERVICE_NAME,
+      langfuse:
+        env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY
+          ? {
+              baseUrl: env.LANGFUSE_BASE_URL,
+              publicKey: env.LANGFUSE_PUBLIC_KEY,
+              secretKey: env.LANGFUSE_SECRET_KEY,
+            }
+          : null,
     },
     agent: {
       maxPlanIterations: env.AGENT_MAX_PLAN_ITERATIONS,
