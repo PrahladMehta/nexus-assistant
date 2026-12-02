@@ -73,6 +73,7 @@ import { KnowledgeService, MemoryService } from './modules/memory/memory.service
 import { memoryTools } from './modules/memory/memory.tools.js';
 import { memoryRoutes } from './modules/memory/memory.routes.js';
 import { DigestService } from './modules/digest/digest.service.js';
+import { notionWebhookRoutes } from './modules/notion/notion-webhook.routes.js';
 import { LangfuseExporter } from './core/observability/langfuse.js';
 import { flushTracing, httpTracing, setupTracing } from './core/observability/tracing.js';
 import { waitUntil } from '@vercel/functions';
@@ -425,6 +426,15 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
       verifier: createWebhookVerifier(deps),
       processor: services.processor,
       reconciler: services.reconciler,
+      audit: services.audit,
+    }),
+  );
+  app.use(
+    '/api/webhooks',
+    notionWebhookRoutes({
+      verificationToken: config.integrations.notionWebhookToken,
+      revealTokenInLogs: config.appEnv === 'local',
+      logger,
       audit: services.audit,
     }),
   );

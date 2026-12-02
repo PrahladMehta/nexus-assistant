@@ -60,6 +60,7 @@ const EnvSchema = z.object({
   NOTION_CLIENT_ID: z.string().optional(),
   NOTION_CLIENT_SECRET: z.string().optional(),
   NOTION_API_BASE_URL: z.url().default('https://api.notion.com/v1'),
+  NOTION_WEBHOOK_VERIFICATION_TOKEN: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 
@@ -225,6 +226,8 @@ export interface Config {
   integrations: {
     notion: { clientId: string; clientSecret: string; apiBaseUrl: string } | null;
     google: { clientId: string; clientSecret: string } | null;
+    /** Verifies X-Notion-Signature on Notion webhook events. */
+    notionWebhookToken?: string;
     /** OAuth redirect URI per provider: <callbackBaseUrl>/<provider>/callback */
     callbackBaseUrl: string;
   };
@@ -324,6 +327,7 @@ export function buildConfig(env: Env): Config {
               apiBaseUrl: env.NOTION_API_BASE_URL,
             }
           : null,
+      notionWebhookToken: env.NOTION_WEBHOOK_VERIFICATION_TOKEN,
       google:
         env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
           ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
