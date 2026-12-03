@@ -43,6 +43,9 @@ import {
 import { AppError } from '../../core/errors/app-error.js';
 import { withObs } from '../../core/observability/context.js';
 import { withSpan } from '../../core/observability/tracing.js';
+import { emitRunEvent, hasRunEventSink } from './run-events.js';
+import { messageStreamer } from './llm/json-stream.js';
+import type { LlmStreamHandlers } from './llm/types.js';
 
 export const AGENT_CONTINUE_EVENT = 'agent.run.continue';
 
@@ -354,10 +357,18 @@ export class AgentRunner {
     let usage: LlmUsageTotals = { ...run.llmUsage };
     let problems: string[] | undefined;
     const started = Date.now();
+    // A direct answer (respond / clarify) is the final reply: stream it as it is written.
+    // A plan that executes tools streams nothing (its message is not shown).
+    const stream = this.replyStream(run.id, (fields) => {
+      const action = fields.action;
+      return !!action?.complete && (action.value === 'respond' || action.value === 'clarify');
+    });
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) stream?.onRestart();
       const result: LlmResult<Plan> = await this.d.llm.generateStructured(PlanSchema, {
         modelRole: 'planner',
+        stream,
         temperature: 0.1,
         messages: buildPlanningMessages({
           settings,
@@ -478,7 +489,15 @@ export class AgentRunner {
           withSpan(
             `tool.${step.toolName}`,
             { 'tool.name': step.toolName ?? '', 'tool.step': step.stepKey },
-            () => this.executeStep(run, step, current, settings, controller.signal),
+            async () => {
+              const info = { key: step.stepKey, tool: step.toolName, purpose: step.purpose };
+              emitRunEvent(run.id, { type: 'step', ...info, status: 'running' });
+              await this.executeStep(run, step, current, settings, controller.signal);
+              if (hasRunEventSink(run.id)) {
+                const after = await this.repo.findStep(step.id);
+                emitRunEvent(run.id, { type: 'step', ...info, status: after?.status ?? 'unknown' });
+              }
+            },
           ),
         ),
       );
@@ -951,6 +970,25 @@ export class AgentRunner {
   }
 
   /**
+   * Stream handlers that forward a structured reply's `message` field to this run's
+   * streaming client, or undefined when nobody is listening (no streaming request).
+   */
+  private replyStream(
+    runId: string,
+    gate?: Parameters<typeof messageStreamer>[1],
+  ): LlmStreamHandlers | undefined {
+    if (!hasRunEventSink(runId)) return undefined;
+    const streamer = messageStreamer((text) => emitRunEvent(runId, { type: 'delta', text }), gate);
+    return {
+      onText: (delta) => streamer.push(delta),
+      onRestart: () => {
+        if (streamer.emitted) emitRunEvent(runId, { type: 'reset' });
+        streamer.reset();
+      },
+    };
+  }
+
+  /**
    * Final answer grounded in step outcomes. Every action the message claims must map to a
    * succeeded step; otherwise it is regenerated once, then replaced by a template.
    */
@@ -963,9 +1001,14 @@ export class AgentRunner {
     let feedback: string | undefined;
     let usage = { inputTokens: 0, outputTokens: 0 };
     let calls = 0;
+    // Streamed as written; if the claims check rejects it, the client is told to discard it
+    // (regenerated text, or the template fallback, arrives with the final run).
+    const stream = this.replyStream(run.id);
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) stream?.onRestart();
       const res = await this.d.llm.generateStructured(ResponseSchema, {
         modelRole: 'fast',
+        stream,
         temperature: 0.3,
         messages: buildResponseMessages({
           request: run.input,

@@ -4,7 +4,7 @@ import { PaginationQuery } from '../../core/http/pagination.js';
 import { requestContext } from '../../core/http/request-context.js';
 import { sendOk, sendPage } from '../../core/http/response.js';
 import { parseBody, parseParams, parseQuery } from '../../core/http/validate.js';
-import { ValidationError } from '../../core/errors/app-error.js';
+import { AppError, ValidationError } from '../../core/errors/app-error.js';
 import { authOf } from '../auth/auth.middleware.js';
 import { StartRunBody, type AgentService } from './agent.service.js';
 
@@ -43,6 +43,69 @@ export function agentRoutes(deps: {
     }
     const { run } = await deps.agent.start(authOf(req).userId, body, key, requestContext(req));
     sendOk(req, res, { run }, TERMINAL_OR_WAITING.has(run.status) ? 200 : 202);
+  });
+
+  /**
+   * Same as POST /run (always waits), streamed as Server-Sent Events:
+   *   run   {run}                       — the run exists (id, conversationId)
+   *   step  {key, tool, purpose, status} — a tool step started / finished
+   *   delta {text}                      — more reply text, as the model writes it
+   *   reset {}                          — discard the streamed text (retry/regeneration)
+   *   done  {run}                       — final state; run.message is authoritative
+   *   error {code, message}
+   * A run still in progress after the inline budget ends with `done` (status running /
+   * queued): poll GET /runs/:id from there, as with a 202 from POST /run.
+   */
+  router.post('/run/stream', deps.runRateLimit, async (req, res) => {
+    const body = parseBody(StartRunBody, req);
+    const key = req.get('idempotency-key') ?? null;
+    if (key !== null && !IDEMPOTENCY_KEY.test(key)) {
+      throw new ValidationError('Invalid Idempotency-Key header', [
+        { path: 'headers.idempotency-key', message: '8–128 characters: letters, digits, . _ : -' },
+      ]);
+    }
+    // Validation and auth errors above are ordinary JSON responses; from here on, SSE.
+    res.status(200).set({
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders();
+    let open = true;
+    res.on('close', () => {
+      open = false; // the run carries on; the client can poll GET /runs/:id
+    });
+    const send = (event: string, data: unknown) => {
+      if (open) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    const heartbeat = setInterval(() => open && res.write(': keep-alive\n\n'), 15_000);
+    try {
+      const { run } = await deps.agent.start(
+        authOf(req).userId,
+        { ...body, wait: true },
+        key,
+        requestContext(req),
+        {
+          onCreated: (created) => send('run', { run: created }),
+          onEvent: (event) => {
+            const { type, ...data } = event;
+            send(type, data);
+          },
+        },
+      );
+      send('done', { run });
+    } catch (err) {
+      const e = err instanceof AppError ? err : null;
+      send('error', {
+        code: e?.code ?? 'INTERNAL',
+        message: e?.message ?? 'Something went wrong while running the agent',
+      });
+      if (!e) req.log?.error({ err }, 'agent stream failed');
+    } finally {
+      clearInterval(heartbeat);
+      res.end();
+    }
   });
 
   router.get('/runs/:id', async (req, res) => {

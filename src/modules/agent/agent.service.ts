@@ -21,6 +21,7 @@ import {
 } from './agent.schema.js';
 import { AgentRepository } from './agent.repository.js';
 import { AGENT_CONTINUE_EVENT, type AgentRunner } from './runner.js';
+import { withRunEvents, type RunEvent } from './run-events.js';
 
 export interface ApprovalView {
   id: string;
@@ -110,6 +111,12 @@ export class AgentService {
     body: StartRunBody,
     idempotencyKey: string | null,
     ctx: RequestContext,
+    live?: {
+      /** The run exists (before the agent starts working on it). */
+      onCreated?: (run: RunView) => void;
+      /** Progress and streamed reply text while the run is driven inline. */
+      onEvent?: (event: RunEvent) => void;
+    },
   ): Promise<{ run: RunView; created: boolean }> {
     if (idempotencyKey) {
       const existing = await this.repo.findRunByIdempotencyKey(userId, idempotencyKey);
@@ -157,8 +164,12 @@ export class AgentService {
       return { run, events };
     });
     await this.outbox.flush(events);
+    live?.onCreated?.(await this.view(run));
 
-    if (body.wait) await this.runner.drive(run.id, this.config.inlineBudgetMs);
+    if (body.wait) {
+      const drive = () => this.runner.drive(run.id, this.config.inlineBudgetMs);
+      await (live?.onEvent ? withRunEvents(run.id, live.onEvent, drive) : drive());
+    }
     return { run: await this.view((await this.repo.findRunById(run.id))!), created: true };
   }
 
