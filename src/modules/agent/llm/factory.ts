@@ -19,6 +19,7 @@ export function createLlmProvider(
         apiKey: config.apiKey,
         baseUrl: config.baseUrl,
         fetchFn: deps.fetchFn,
+        thinking: config.thinking,
       });
     case 'ollama':
       return new OllamaProvider({ baseUrl: config.baseUrl, fetchFn: deps.fetchFn });

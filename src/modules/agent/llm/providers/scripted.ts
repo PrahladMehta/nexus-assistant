@@ -56,6 +56,9 @@ export class ScriptedProvider implements LlmProvider {
     }
     if ('error' in step) throw step.error;
     const text = 'json' in step ? JSON.stringify(step.json) : step.text;
+    // Streaming requests get the text in small chunks, like a real provider.
+    if (req.stream)
+      for (let i = 0; i < text.length; i += 7) req.stream.onText(text.slice(i, i + 7));
     return {
       text,
       model: req.model,

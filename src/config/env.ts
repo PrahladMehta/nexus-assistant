@@ -43,8 +43,11 @@ const EnvSchema = z.object({
   OLLAMA_FAST_MODEL: z.string().min(1).default('qwen3:8b'),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_BASE_URL: z.url().default('https://generativelanguage.googleapis.com/v1beta'),
-  GEMINI_PLANNER_MODEL: z.string().min(1).default('gemini-2.5-pro'),
-  GEMINI_FAST_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  GEMINI_PLANNER_MODEL: z.string().min(1).default('gemini-3.5-flash'),
+  GEMINI_FAST_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+  // Gemini 3 "thinking" adds seconds per call; `default` leaves the model's own setting.
+  GEMINI_PLANNER_THINKING: z.enum(['default', 'minimal', 'low', 'medium', 'high']).default('low'),
+  GEMINI_FAST_THINKING: z.enum(['default', 'minimal', 'low', 'medium', 'high']).default('minimal'),
   EMBEDDING_PROVIDER: z.enum(['ollama', 'gemini', 'scripted']).default('ollama'),
   OLLAMA_EMBED_MODEL: z.string().min(1).default('nomic-embed-text'),
   GEMINI_EMBED_MODEL: z.string().min(1).default('gemini-embedding-001'),
@@ -90,6 +93,8 @@ const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
+export type GeminiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+
 export type LlmConfig =
   | {
       provider: 'ollama';
@@ -105,6 +110,8 @@ export type LlmConfig =
       baseUrl: string;
       apiKey: string;
       models: { planner: string; fast: string };
+      /** Gemini thinkingLevel per model name (omitted = model default). */
+      thinking?: Record<string, GeminiThinkingLevel>;
     }
   | {
       provider: 'scripted';
@@ -127,6 +134,13 @@ function buildLlmConfig(env: Env): LlmConfig {
         baseUrl: env.GEMINI_BASE_URL,
         apiKey: env.GEMINI_API_KEY,
         models: { planner: env.GEMINI_PLANNER_MODEL, fast: env.GEMINI_FAST_MODEL },
+        thinking: Object.fromEntries(
+          [
+            [env.GEMINI_FAST_MODEL, env.GEMINI_FAST_THINKING],
+            // Planner last: if both roles use the same model, the planner's level wins.
+            [env.GEMINI_PLANNER_MODEL, env.GEMINI_PLANNER_THINKING],
+          ].filter(([, level]) => level !== 'default'),
+        ) as Record<string, GeminiThinkingLevel>,
       };
     case 'scripted':
       if (env.APP_ENV !== 'test')

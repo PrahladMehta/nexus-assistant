@@ -91,6 +91,72 @@ describe('GeminiProvider', () => {
     expect(res.usage).toEqual({ inputTokens: 5, outputTokens: 42 });
   });
 
+  it('sends the configured thinkingLevel only for listed models', async () => {
+    const bodies: Record<string, { generationConfig: Record<string, unknown> }> = {};
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      bodies[decodeURIComponent(url.split('/models/')[1]!.split(':')[0]!)] = JSON.parse(
+        String(init.body),
+      );
+      return Response.json(geminiBody('ok'));
+    }) as typeof fetch;
+    const provider = new GeminiProvider({
+      apiKey: 'k',
+      fetchFn,
+      thinking: { 'gemini-planner': 'low' },
+    });
+    const signal = AbortSignal.timeout(5000);
+    const messages = [{ role: 'user' as const, content: 'x' }];
+    await provider.generate({ model: 'gemini-planner', modelRole: 'planner', messages, signal });
+    await provider.generate({ model: 'gemini-other', modelRole: 'fast', messages, signal });
+    expect(bodies['gemini-planner']!.generationConfig.thinkingConfig).toEqual({
+      thinkingLevel: 'low',
+    });
+    expect(bodies['gemini-other']!.generationConfig.thinkingConfig).toBeUndefined();
+  });
+
+  it('streams via streamGenerateContent (SSE), forwarding text and merging the response', async () => {
+    const sse = [
+      { candidates: [{ content: { parts: [{ text: 'thinking…', thought: true }] } }] },
+      { candidates: [{ content: { parts: [{ text: '{"message":"Hel' }] } }] },
+      {
+        candidates: [{ content: { parts: [{ text: 'lo"}' }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4, thoughtsTokenCount: 3 },
+        modelVersion: 'gemini-stream-001',
+      },
+    ]
+      .map((c) => `data: ${JSON.stringify(c)}\r\n\r\n`)
+      .join('');
+    let url = '';
+    const fetchFn = (async (u: string) => {
+      url = u;
+      const bytes = new TextEncoder().encode(sse);
+      // Split at awkward places (mid-line) to exercise buffering.
+      const body = new ReadableStream({
+        start(controller) {
+          for (let i = 0; i < bytes.length; i += 13) controller.enqueue(bytes.slice(i, i + 13));
+          controller.close();
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    }) as typeof fetch;
+    const chunks: string[] = [];
+    const res = await new GeminiProvider({ apiKey: 'k', fetchFn }).generate({
+      model: 'gemini-x',
+      modelRole: 'planner',
+      messages: [{ role: 'user', content: 'x' }],
+      signal: AbortSignal.timeout(5000),
+      stream: { onText: (d) => chunks.push(d), onRestart: () => {} },
+    });
+    expect(url).toContain('/models/gemini-x:streamGenerateContent?alt=sse');
+    expect(chunks).toEqual(['{"message":"Hel', 'lo"}']);
+    expect(res).toEqual({
+      text: '{"message":"Hello"}',
+      model: 'gemini-stream-001',
+      finishReason: 'stop',
+      usage: { inputTokens: 9, outputTokens: 7 },
+    });
+  });
+
   it('surfaces safety blocks as content_filtered', async () => {
     const blocked = (async () =>
       Response.json({ promptFeedback: { blockReason: 'SAFETY' } })) as typeof fetch;

@@ -218,8 +218,17 @@ describe('LLM config', () => {
     expect(() => loadConfig({ ...base, LLM_PROVIDER: 'gemini' })).toThrow(/GEMINI_API_KEY/);
     expect(loadConfig({ ...base, LLM_PROVIDER: 'gemini', GEMINI_API_KEY: 'k' }).llm).toMatchObject({
       provider: 'gemini',
-      models: { planner: 'gemini-2.5-pro', fast: 'gemini-2.5-flash' },
+      models: { planner: 'gemini-3.5-flash', fast: 'gemini-3.5-flash-lite' },
+      thinking: { 'gemini-3.5-flash': 'low', 'gemini-3.5-flash-lite': 'minimal' },
     });
+    expect(
+      loadConfig({
+        ...base,
+        LLM_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'k',
+        GEMINI_PLANNER_THINKING: 'default',
+      }).llm,
+    ).toMatchObject({ thinking: { 'gemini-3.5-flash-lite': 'minimal' } });
   });
 
   it('only allows the scripted provider in tests', () => {

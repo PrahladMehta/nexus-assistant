@@ -107,6 +107,7 @@ export class LlmClient {
     let messages: LlmMessage[] = req.messages;
 
     for (let pass = 0; pass < 2; pass += 1) {
+      if (pass > 0) req.stream?.onRestart(); // the repair call's output replaces the first
       const res = await this.callWithRetry({ ...req, messages }, jsonSchema);
       usage = addUsage(usage, res.usage);
       calls += res.calls;
@@ -158,6 +159,8 @@ export class LlmClient {
     const random = this.opts.random ?? Math.random;
 
     for (let attempt = 1; ; attempt += 1) {
+      // Anything streamed by an earlier attempt is void.
+      if (attempt > 1) req.stream?.onRestart();
       if (callerSignal.aborted)
         throw new LlmError('aborted', 'LLM call aborted', { provider: this.provider.name });
 
@@ -197,6 +200,7 @@ export class LlmClient {
               maxOutputTokens: req.maxOutputTokens,
               signal,
               model,
+              stream: req.stream,
             });
             span.setAttributes({
               'llm.input_tokens': r.usage.inputTokens,

@@ -9,6 +9,11 @@ export interface GeminiProviderOptions {
   apiKey: string;
   baseUrl?: string;
   fetchFn?: typeof fetch;
+  /**
+   * thinkingLevel per model name. Gemini 3 models think by default, which can add
+   * several seconds per call; `minimal`/`low` keep latency down. Unlisted = model default.
+   */
+  thinking?: Record<string, 'minimal' | 'low' | 'medium' | 'high'>;
 }
 
 interface GeminiPart {
@@ -36,6 +41,14 @@ const SAFETY_REASONS = new Set([
   'IMAGE_SAFETY',
 ]);
 
+/** Answer text without "thought" parts (Gemini's visible reasoning summaries). */
+function visibleText(parts: GeminiPart[] | undefined): string {
+  return (parts ?? [])
+    .filter((p) => !p.thought)
+    .map((p) => p.text ?? '')
+    .join('');
+}
+
 function mapFinishReason(reason: string | undefined): FinishReason {
   if (!reason || reason === 'STOP') return 'stop';
   if (reason === 'MAX_TOKENS') return 'length';
@@ -58,7 +71,10 @@ export class GeminiProvider implements LlmProvider {
   }
 
   /** Request body for generateContent — exported for tests. */
-  static buildBody(req: LlmRequest): Record<string, unknown> {
+  static buildBody(
+    req: LlmRequest,
+    thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high',
+  ): Record<string, unknown> {
     const system = req.messages
       .filter((m) => m.role === 'system')
       .map((m) => m.content)
@@ -77,6 +93,7 @@ export class GeminiProvider implements LlmProvider {
       generationConfig.responseMimeType = 'application/json';
       generationConfig.responseJsonSchema = req.jsonSchema;
     }
+    if (thinkingLevel) generationConfig.thinkingConfig = { thinkingLevel };
     return {
       contents,
       ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
@@ -85,8 +102,20 @@ export class GeminiProvider implements LlmProvider {
   }
 
   async generate(req: LlmRequest & { model: string }): Promise<LlmResponse> {
-    const url = `${this.baseUrl}/models/${encodeURIComponent(req.model)}:generateContent`;
-    const data = await this.post<GeminiResponse>(url, GeminiProvider.buildBody(req), req.signal);
+    const body = GeminiProvider.buildBody(req, this.opts.thinking?.[req.model]);
+    const model = encodeURIComponent(req.model);
+    const data = req.stream
+      ? await this.postStream(
+          `${this.baseUrl}/models/${model}:streamGenerateContent?alt=sse`,
+          body,
+          req.signal,
+          req.stream.onText,
+        )
+      : await this.post<GeminiResponse>(
+          `${this.baseUrl}/models/${model}:generateContent`,
+          body,
+          req.signal,
+        );
 
     if (data.promptFeedback?.blockReason) {
       throw new LlmError(
@@ -101,13 +130,9 @@ export class GeminiProvider implements LlmProvider {
     if (!candidate)
       throw new LlmError('unknown', 'Gemini returned no candidates', { provider: this.name });
 
-    const text = (candidate.content?.parts ?? [])
-      .filter((p) => !p.thought)
-      .map((p) => p.text ?? '')
-      .join('');
     const usage = data.usageMetadata ?? {};
     return {
-      text,
+      text: visibleText(candidate.content?.parts),
       model: data.modelVersion ?? req.model,
       finishReason: mapFinishReason(candidate.finishReason),
       usage: {
@@ -116,6 +141,62 @@ export class GeminiProvider implements LlmProvider {
         outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
       },
     };
+  }
+
+  /**
+   * streamGenerateContent with SSE framing: each `data:` line is a partial
+   * GenerateContentResponse. Text is forwarded as it arrives and merged into one response
+   * (usage, finish reason and model come from the last chunk that carries them).
+   */
+  private async postStream(
+    url: string,
+    body: unknown,
+    signal: AbortSignal,
+    onText: (delta: string) => void,
+  ): Promise<GeminiResponse> {
+    const res = await this.send(url, body, signal, 'text/event-stream');
+    if (!res.body)
+      throw new LlmError('unknown', 'Gemini stream has no body', { provider: this.name });
+    const merged: GeminiResponse = {};
+    let text = '';
+    let finishReason: string | undefined;
+    const handle = (line: string) => {
+      if (!line.startsWith('data:')) return;
+      const payload = line.slice(5).trim();
+      if (!payload) return;
+      const chunk = JSON.parse(payload) as GeminiResponse;
+      const delta = visibleText(chunk.candidates?.[0]?.content?.parts);
+      if (delta) {
+        text += delta;
+        onText(delta);
+      }
+      finishReason = chunk.candidates?.[0]?.finishReason ?? finishReason;
+      if (chunk.usageMetadata) merged.usageMetadata = chunk.usageMetadata;
+      if (chunk.modelVersion) merged.modelVersion = chunk.modelVersion;
+      if (chunk.promptFeedback) merged.promptFeedback = chunk.promptFeedback;
+    };
+    try {
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for await (const bytes of res.body as unknown as AsyncIterable<Uint8Array>) {
+        buffer += decoder.decode(bytes, { stream: true });
+        let nl: number;
+        while ((nl = buffer.indexOf('\n')) >= 0) {
+          handle(buffer.slice(0, nl).replace(/\r$/, ''));
+          buffer = buffer.slice(nl + 1);
+        }
+      }
+      handle(buffer);
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        throw new LlmError('unknown', 'Gemini sent a malformed stream chunk', {
+          provider: this.name,
+        });
+      }
+      throw fromFetchFailure(err, this.name);
+    }
+    merged.candidates = [{ content: { parts: [{ text }] }, finishReason }];
+    return merged;
   }
 
   async embed(
@@ -145,11 +226,25 @@ export class GeminiProvider implements LlmProvider {
   }
 
   private async post<T>(url: string, body: unknown, signal: AbortSignal): Promise<T> {
+    const res = await this.send(url, body, signal, 'application/json');
+    return (await res.json()) as T;
+  }
+
+  private async send(
+    url: string,
+    body: unknown,
+    signal: AbortSignal,
+    accept: string,
+  ): Promise<Response> {
     let res: Response;
     try {
       res = await this.fetchFn(url, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': this.opts.apiKey },
+        headers: {
+          'content-type': 'application/json',
+          accept,
+          'x-goog-api-key': this.opts.apiKey,
+        },
         body: JSON.stringify(body),
         signal,
       });
@@ -157,6 +252,6 @@ export class GeminiProvider implements LlmProvider {
       throw fromFetchFailure(err, this.name);
     }
     if (!res.ok) throw await fromHttpResponse(res, this.name);
-    return (await res.json()) as T;
+    return res;
   }
 }

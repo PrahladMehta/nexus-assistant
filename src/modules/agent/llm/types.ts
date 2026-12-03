@@ -23,6 +23,17 @@ export interface LlmRequest {
   temperature?: number;
   maxOutputTokens?: number;
   signal: AbortSignal;
+  /**
+   * Streaming: providers that support it call `onText` with each new chunk of raw output
+   * as it is generated (others just return the full text). The client calls `onRestart`
+   * before a retry or repair call, whose output replaces everything streamed so far.
+   */
+  stream?: LlmStreamHandlers;
+}
+
+export interface LlmStreamHandlers {
+  onText(delta: string): void;
+  onRestart(): void;
 }
 
 export interface LlmUsage {
