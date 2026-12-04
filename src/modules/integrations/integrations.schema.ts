@@ -10,6 +10,10 @@ export interface IntegrationMetadata {
   workspaceId?: string;
   /** Notion: where new pages go when no parent is given. */
   defaultParentPageId?: string;
+  /** Notion: the only page (and its descendants) Jarvis may read or write. */
+  rootPageId?: string;
+  /** Notion: the root page's title, for display (null until known). */
+  rootPageTitle?: string | null;
   [key: string]: unknown;
 }
 

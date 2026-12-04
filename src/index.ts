@@ -4,6 +4,7 @@ import { createDb } from './db/client.js';
 import { createLogger } from './core/logging/logger.js';
 import { systemClock } from './core/time/clock.js';
 import { buildApplication } from './app.js';
+import { startPersonalSetup } from './modules/integrations/personal-setup.js';
 
 /**
  * Entry point for both Vercel (default export of the Express app) and local `npm run dev`
@@ -38,8 +39,15 @@ if (!config.isVercel) {
             .catch((err: unknown) => logger.error({ err }, 'reconcile failed'));
         }, 30_000)
       : null;
+  const stopPersonalSetup = startPersonalSetup({
+    config,
+    db,
+    integrations: services.integrations,
+    logger,
+  });
   const shutdown = () => {
     if (reconcileTimer) clearInterval(reconcileTimer);
+    stopPersonalSetup();
     server.close(() => {
       void pool.end().finally(() => process.exit(0));
     });

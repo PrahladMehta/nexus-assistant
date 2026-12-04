@@ -20,6 +20,8 @@ import {
   type IntegrationRow,
 } from './integrations.schema.js';
 import type { OAuthProvider, ProviderId, TokenSet } from './oauth-providers.js';
+import { NOTION_VERSION } from '../notion/notion.service.js';
+import { normalizePageId } from '../notion/notion-blocks.js';
 
 const STATE_TTL_MS = 10 * 60_000;
 const REFRESH_SKEW_MS = 60_000;
@@ -38,7 +40,13 @@ export interface IntegrationView {
   account: string | null;
   scopes: string[];
   connectedAt: string | null;
-  settings: { defaultParentPageId?: string };
+  /** Attached from server config (.env); disconnecting in the app would not stick. */
+  viaEnv: boolean;
+  settings: {
+    defaultParentPageId?: string;
+    /** Notion: the Jarvis folder — the only page (and its contents) Jarvis may use. */
+    rootPage?: { id: string; title: string | null };
+  };
   lastError: string | null;
 }
 
@@ -110,9 +118,20 @@ export class IntegrationsService {
         account: row?.status === 'active' ? row.externalAccountLabel : null,
         scopes: row?.scopes ?? [],
         connectedAt: row?.connectedAt.toISOString() ?? null,
-        settings: row?.metadata.defaultParentPageId
-          ? { defaultParentPageId: row.metadata.defaultParentPageId }
-          : {},
+        viaEnv: row?.status === 'active' && row.metadata.source === 'env',
+        settings: {
+          ...(row?.metadata.defaultParentPageId
+            ? { defaultParentPageId: row.metadata.defaultParentPageId }
+            : {}),
+          ...(row?.metadata.rootPageId
+            ? {
+                rootPage: {
+                  id: row.metadata.rootPageId,
+                  title: row.metadata.rootPageTitle ?? null,
+                },
+              }
+            : {}),
+        },
         lastError: row?.status === 'error' ? (row.lastError?.message ?? null) : null,
       };
     });
@@ -238,7 +257,13 @@ export class IntegrationsService {
       redirect_uri: this.redirectUri(providerId),
       ...(verifier ? { code_verifier: verifier } : {}),
     });
-    await this.store(userId, provider, tokens, { connecting: true });
+    // Marked as an app connection, so the personal .env setup never overwrites it.
+    await this.store(
+      userId,
+      provider,
+      { ...tokens, metadata: { ...tokens.metadata, source: 'oauth' } },
+      { connecting: true },
+    );
     await this.audit(userId, 'integration.connected', providerId, ctx, {
       account: tokens.externalAccountLabel ?? null,
     });
@@ -393,7 +418,7 @@ export class IntegrationsService {
 
   private async store(
     userId: string,
-    provider: OAuthProvider,
+    provider: Pick<OAuthProvider, 'id' | 'scopes'>,
     tokens: TokenSet,
     opts: {
       tx?: Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -521,7 +546,11 @@ export class IntegrationsService {
   async updateSettings(
     userId: string,
     providerId: ProviderId,
-    patch: { defaultParentPageId?: string | null },
+    patch: {
+      defaultParentPageId?: string | null;
+      /** Notion: the Jarvis folder (already verified by the caller). */
+      rootPage?: { id: string; title: string | null } | null;
+    },
     ctx: RequestContext,
   ) {
     const row = await this.row(userId, providerId);
@@ -530,6 +559,15 @@ export class IntegrationsService {
     const metadata = { ...row.metadata };
     if (patch.defaultParentPageId === null) delete metadata.defaultParentPageId;
     else if (patch.defaultParentPageId) metadata.defaultParentPageId = patch.defaultParentPageId;
+    if (patch.rootPage === null) {
+      delete metadata.rootPageId;
+      delete metadata.rootPageTitle;
+    } else if (patch.rootPage) {
+      metadata.rootPageId = patch.rootPage.id;
+      metadata.rootPageTitle = patch.rootPage.title;
+      // The default page for new notes must stay inside the folder; drop a stale one.
+      delete metadata.defaultParentPageId;
+    }
     await this.db
       .update(integrations)
       .set({ metadata, updatedAt: this.clock.now() })
@@ -538,6 +576,179 @@ export class IntegrationsService {
       fields: Object.keys(patch),
     });
     return (await this.list(userId)).find((v) => v.provider === providerId)!;
+  }
+
+  // ── personal setup (tokens from env) ───────────────────────────
+  /**
+   * Keeps the stored Notion root page in step with NOTION_ROOT_PAGE: set it to confine Jarvis
+   * to that page and its descendants; unset it to lift the restriction.
+   */
+  private async syncNotionRoot(userId: string, rootInput: string | undefined) {
+    const row = await this.row(userId, 'notion');
+    if (!row) return;
+    const rootPageId = rootInput ? normalizePageId(rootInput) : null;
+    if (rootInput && !rootPageId) {
+      this.logger.warn('NOTION_ROOT_PAGE is not a Notion page URL or id; ignoring it');
+      return;
+    }
+    if ((row.metadata.rootPageId ?? null) === rootPageId) return;
+    const metadata = { ...row.metadata };
+    if (rootPageId) metadata.rootPageId = rootPageId;
+    else delete metadata.rootPageId;
+    await this.db
+      .update(integrations)
+      .set({ metadata, updatedAt: this.clock.now() })
+      .where(eq(integrations.id, row.id));
+    await this.audit(userId, 'integration.settings_updated', 'notion', SYSTEM_CONTEXT, {
+      fields: ['rootPageId'],
+      via: 'env',
+    });
+  }
+
+  /**
+   * Single-user setup: attaches tokens from env (NOTION_TOKEN, GOOGLE_REFRESH_TOKEN) to one
+   * account, stored like any OAuth connection (encrypted, refreshable, visible to tools).
+   * Idempotent: a provider whose stored token already matches is left alone.
+   */
+  async connectFromEnv(
+    userId: string,
+    src: {
+      notionToken?: string;
+      notionRootPage?: string;
+      googleRefreshToken?: string;
+      notionApiBaseUrl: string;
+    },
+  ): Promise<Partial<Record<ProviderId, 'connected' | 'unchanged' | 'failed'>>> {
+    const result: Partial<Record<ProviderId, 'connected' | 'unchanged' | 'failed'>> = {};
+
+    const connectedInUi = async (provider: ProviderId) => {
+      const row = await this.row(userId, provider);
+      return row?.status === 'active' && row.metadata.source !== 'env';
+    };
+
+    if (src.notionToken && (await connectedInUi('notion'))) {
+      // The user connected Notion themselves; the env token must not replace it.
+      this.logger.warn('NOTION_TOKEN ignored: Notion is already connected from the app');
+      result.notion = 'unchanged';
+    } else if (src.notionToken) {
+      if (await this.storedTokenEquals(userId, 'notion', 'access', src.notionToken)) {
+        result.notion = 'unchanged';
+      } else {
+        const me = await this.notionBotInfo(src.notionToken, src.notionApiBaseUrl);
+        if (me) {
+          await this.store(
+            userId,
+            { id: 'notion', scopes: [] },
+            {
+              accessToken: src.notionToken,
+              externalAccountId: me.workspaceId ?? me.botId,
+              externalAccountLabel: me.workspaceName ?? me.name,
+              metadata: { workspaceName: me.workspaceName, botId: me.botId, source: 'env' },
+            },
+            { connecting: true },
+          );
+          await this.audit(userId, 'integration.connected', 'notion', SYSTEM_CONTEXT, {
+            via: 'env',
+          });
+          result.notion = 'connected';
+        } else {
+          result.notion = 'failed';
+        }
+      }
+      if (result.notion !== 'failed') await this.syncNotionRoot(userId, src.notionRootPage);
+    }
+
+    if (src.googleRefreshToken && (await connectedInUi('google'))) {
+      this.logger.warn('GOOGLE_REFRESH_TOKEN ignored: Google is already connected from the app');
+      result.google = 'unchanged';
+    } else if (src.googleRefreshToken) {
+      const provider = this.providers.get('google');
+      if (!provider) {
+        this.logger.warn('GOOGLE_REFRESH_TOKEN is set but GOOGLE_CLIENT_ID/SECRET are not');
+        result.google = 'failed';
+      } else if (
+        await this.storedTokenEquals(userId, 'google', 'refresh', src.googleRefreshToken)
+      ) {
+        result.google = 'unchanged';
+      } else {
+        try {
+          const tokens = await this.tokenRequest(provider, {
+            grant_type: 'refresh_token',
+            refresh_token: src.googleRefreshToken,
+          });
+          await this.store(
+            userId,
+            provider,
+            {
+              ...tokens,
+              refreshToken: src.googleRefreshToken,
+              metadata: { ...tokens.metadata, source: 'env' },
+            },
+            { connecting: true },
+          );
+          await this.audit(userId, 'integration.connected', 'google', SYSTEM_CONTEXT, {
+            via: 'env',
+          });
+          result.google = 'connected';
+        } catch (err) {
+          this.logger.warn({ err }, 'GOOGLE_REFRESH_TOKEN was rejected by Google');
+          result.google = 'failed';
+        }
+      }
+    }
+    return result;
+  }
+
+  private async storedTokenEquals(
+    userId: string,
+    providerId: ProviderId,
+    kind: 'access' | 'refresh',
+    token: string,
+  ): Promise<boolean> {
+    const row = await this.row(userId, providerId);
+    const enc = kind === 'access' ? row?.accessTokenEnc : row?.refreshTokenEnc;
+    if (!row || row.status !== 'active' || !enc || !row.tokenKeyVersion) return false;
+    try {
+      return this.box.decrypt(enc, row.tokenKeyVersion, aad(userId, providerId, kind)) === token;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Validates a Notion internal-integration token and reads its workspace. */
+  private async notionBotInfo(
+    token: string,
+    baseUrl: string,
+  ): Promise<{
+    name?: string;
+    botId?: string;
+    workspaceId?: string;
+    workspaceName?: string;
+  } | null> {
+    try {
+      const res = await this.fetchFn(`${baseUrl.replace(/\/$/, '')}/users/me`, {
+        headers: { authorization: `Bearer ${token}`, 'notion-version': NOTION_VERSION },
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        this.logger.warn({ status: res.status }, 'NOTION_TOKEN was rejected by Notion');
+        return null;
+      }
+      const json = (await res.json()) as {
+        id?: string;
+        name?: string;
+        bot?: { workspace_name?: string; workspace_id?: string };
+      };
+      return {
+        name: json.name,
+        botId: json.id,
+        workspaceId: json.bot?.workspace_id,
+        workspaceName: json.bot?.workspace_name,
+      };
+    } catch (err) {
+      this.logger.warn({ err }, 'could not reach Notion to check NOTION_TOKEN');
+      return null;
+    }
   }
 
   /** Test/ops helper: store tokens directly (e.g. seeding a connection in tests). */

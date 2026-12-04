@@ -1,4 +1,5 @@
 import type { Config } from '../../config/env.js';
+import { normalizePageId } from '../notion/notion-blocks.js';
 import type { IntegrationMetadata } from './integrations.schema.js';
 
 export type ProviderId = 'notion' | 'google';
@@ -66,6 +67,8 @@ export function notionProvider(cfg: NonNullable<Config['integrations']['notion']
       const accessToken = str(json.access_token);
       if (!accessToken) throw new Error('Notion token response has no access_token');
       const owner = (json.owner ?? {}) as { user?: { name?: string; person?: { email?: string } } };
+      const template = str(json.duplicated_template_id);
+      const templatePage = template ? normalizePageId(template) : null;
       return {
         accessToken,
         refreshToken: str(json.refresh_token),
@@ -76,6 +79,9 @@ export function notionProvider(cfg: NonNullable<Config['integrations']['notion']
           workspaceId: str(json.workspace_id),
           workspaceName: str(json.workspace_name),
           botId: str(json.bot_id),
+          // With a template configured on the integration, Notion copies it into the
+          // user's workspace while connecting; that copy becomes their Jarvis folder.
+          ...(templatePage ? { rootPageId: templatePage, rootPageTitle: null } : {}),
         },
       };
     },

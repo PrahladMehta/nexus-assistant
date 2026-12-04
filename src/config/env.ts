@@ -66,6 +66,21 @@ const EnvSchema = z.object({
   NOTION_WEBHOOK_VERIFICATION_TOKEN: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  // Personal setup: tokens from env attached to one account at startup (no Connect flow).
+  OWNER_EMAIL: z.preprocess((v) => (v === '' ? undefined : v), z.email().optional()),
+  NOTION_TOKEN: z.string().optional(),
+  // The one Notion page (URL or id) Jarvis may use: it reads and writes only this page and
+  // what is inside it. Everything else shared with the integration is off-limits.
+  NOTION_ROOT_PAGE: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .refine((v) => /[0-9a-f]{32}(?:[?#].*)?$/i.test(v.replace(/-/g, '')), {
+        message: 'NOTION_ROOT_PAGE must be a Notion page URL or id',
+      })
+      .optional(),
+  ),
+  GOOGLE_REFRESH_TOKEN: z.string().optional(),
 
   OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
   OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
@@ -244,6 +259,15 @@ export interface Config {
     notionWebhookToken?: string;
     /** OAuth redirect URI per provider: <callbackBaseUrl>/<provider>/callback */
     callbackBaseUrl: string;
+    /** Personal setup: env tokens attached to OWNER_EMAIL's account at startup. */
+    personal: {
+      ownerEmail: string;
+      notionApiBaseUrl: string;
+      notionToken?: string;
+      /** The only Notion page (and its descendants) Jarvis may read or write. */
+      notionRootPage?: string;
+      googleRefreshToken?: string;
+    } | null;
   };
   auth: {
     absoluteTtlMs: number;
@@ -347,6 +371,16 @@ export function buildConfig(env: Env): Config {
           ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
           : null,
       callbackBaseUrl: `${env.PUBLIC_BASE_URL.replace(/\/$/, '')}/api/integrations`,
+      personal:
+        env.OWNER_EMAIL && (env.NOTION_TOKEN || env.GOOGLE_REFRESH_TOKEN)
+          ? {
+              ownerEmail: env.OWNER_EMAIL.trim().toLowerCase(),
+              notionApiBaseUrl: env.NOTION_API_BASE_URL,
+              notionToken: env.NOTION_TOKEN,
+              notionRootPage: env.NOTION_ROOT_PAGE,
+              googleRefreshToken: env.GOOGLE_REFRESH_TOKEN,
+            }
+          : null,
     },
     observability: {
       otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,

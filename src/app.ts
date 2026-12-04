@@ -44,6 +44,7 @@ import { webhooksRoutes } from './modules/jobs/webhooks.routes.js';
 import { systemPingEventHandler, systemPingJobType } from './modules/jobs/system.handlers.js';
 import type { LlmClient } from './modules/agent/llm/client.js';
 import { createLlmClient } from './modules/agent/llm/factory.js';
+import { notionRoutes } from './modules/notion/notion.routes.js';
 import { ToolRegistry } from './modules/agent/tools/registry.js';
 import { conversationSearchTool, systemTimeTool } from './modules/agent/tools/builtin.js';
 import type { IntegrationProvider } from './modules/agent/tools/types.js';
@@ -528,6 +529,10 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
   api.use('/expenses', expensesRoutes({ expenses: services.expenses, guards }));
   api.use('/reminders', remindersRoutes({ reminders: services.reminders, guards }));
   api.use('/integrations', integrationsRoutes({ integrations: services.integrations, guards }));
+  api.use(
+    '/notion',
+    notionRoutes({ notion: services.notion, integrations: services.integrations, guards }),
+  );
   api.use('/memories', memoryRoutes({ memory: services.memory, guards }));
   const digestRouter = express.Router();
   digestRouter.use(...guards);

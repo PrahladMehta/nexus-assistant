@@ -16,6 +16,8 @@ interface FakePage {
  */
 export function fakeNotion() {
   const pages = new Map<string, FakePage>();
+  /** Databases (only their place in the tree matters here). */
+  const databases = new Map<string, { id: string; parent: unknown }>();
   const requests: { method: string; path: string; body: unknown; auth: string | null }[] = [];
   const state = {
     tokenResponse: {
@@ -38,6 +40,7 @@ export function fakeNotion() {
     id: p.id,
     url: `https://www.notion.so/${p.id.replace(/-/g, '')}`,
     archived: p.archived,
+    parent: p.parent ?? { type: 'workspace', workspace: true },
     last_edited_time: '2026-02-10T00:00:00.000Z',
     properties: { title: { id: 'title', type: 'title', title: [{ plain_text: p.title }] } },
   });
@@ -85,7 +88,20 @@ export function fakeNotion() {
       pages.set(page.id, page);
       return json(200, pageJson(page));
     }
-    let m = /^\/pages\/([0-9a-f-]{36})$/.exec(path);
+    let m = /^\/databases\/([0-9a-f-]{36})$/.exec(path);
+    if (m) {
+      const db = databases.get(m[1]!);
+      return db
+        ? json(200, { object: 'database', id: db.id, parent: db.parent })
+        : json(404, { message: 'Could not find database' });
+    }
+    m = /^\/pages\/([0-9a-f-]{36})$/.exec(path);
+    // Real Notion answers 400 (not 404) for a database id on the pages endpoint.
+    if (m && databases.has(m[1]!))
+      return json(400, {
+        code: 'validation_error',
+        message: `Provided ID ${m[1]} is a database, not a page. Use the retrieve database API instead.`,
+      });
     if (m) {
       const page = pages.get(m[1]!);
       if (!page) return json(404, { message: 'Could not find page' });
@@ -125,5 +141,5 @@ export function fakeNotion() {
     return json(404, { message: `no route ${method} ${path}` });
   }) as typeof fetch;
 
-  return { fetchFn, pages, requests, state };
+  return { fetchFn, pages, databases, requests, state };
 }

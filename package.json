@@ -23,6 +23,7 @@
     "llm:smoke": "tsx --env-file=.env scripts/llm-smoke.ts",
     "qstash:schedules": "tsx --env-file=.env scripts/qstash-schedules.ts",
     "jobs:reconcile": "tsx --env-file=.env scripts/jobs-reconcile.ts",
+    "google:refresh-token": "tsx --env-file=.env scripts/google-refresh-token.ts",
     "e2e": "tsx scripts/e2e-smoke.ts"
   },
   "dependencies": {

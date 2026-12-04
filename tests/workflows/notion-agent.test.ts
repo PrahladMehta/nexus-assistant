@@ -57,10 +57,13 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
+/** The user's Jarvis folder: the only Notion page (and its contents) Jarvis may use. */
+const ROOT = '0f0f0f0f-0000-4000-8000-000000000001';
 const connectNotion = () =>
   ctx.services.integrations.connectWithTokens(userId, 'notion', {
     accessToken: 'secret-notion-token',
     externalAccountLabel: 'My Workspace',
+    metadata: { rootPageId: ROOT },
   });
 const run = (message: string) =>
   request(ctx.app).post('/api/agent/run').set(bearer(token)).send({ message });
@@ -89,7 +92,7 @@ describe('workflow 3: create a Notion note', () => {
     const [page] = [...notion.pages.values()];
     expect(page).toMatchObject({
       title: 'Groceries',
-      parent: { type: 'workspace', workspace: true },
+      parent: { type: 'page_id', page_id: ROOT },
     });
     expect(page!.blocks.map((b) => b.type)).toEqual([
       'heading_2',
@@ -121,7 +124,15 @@ describe('workflow 3: create a Notion note', () => {
 
   it('uses the default parent page and reports revoked access clearly', async () => {
     await connectNotion();
+    // The default page for new notes lives inside the Jarvis folder.
     const parent = '1a2b3c4d-5e6f-4708-9a0b-1c2d3e4f5061';
+    notion.pages.set(parent, {
+      id: parent,
+      title: 'Inbox',
+      parent: { type: 'page_id', page_id: ROOT },
+      blocks: [],
+      archived: false,
+    });
     await ctx.services.integrations.updateSettings(
       userId,
       'notion',
@@ -129,7 +140,8 @@ describe('workflow 3: create a Notion note', () => {
       { requestId: 't', ip: null, userAgent: null },
     );
     await ctx.services.notion.createPage(userId, { title: 'Under parent' });
-    expect([...notion.pages.values()][0]!.parent).toEqual({ type: 'page_id', page_id: parent });
+    const created = [...notion.pages.values()].find((p) => p.title === 'Under parent')!;
+    expect(created.parent).toEqual({ type: 'page_id', page_id: parent });
 
     notion.state.validTokens.delete('secret-notion-token');
     await expect(ctx.services.notion.search(userId, '', 5)).rejects.toMatchObject({
