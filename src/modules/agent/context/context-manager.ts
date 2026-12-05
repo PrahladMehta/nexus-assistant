@@ -5,6 +5,7 @@ import type { AgentStepRow } from '../agent.schema.js';
 import { fitHistory } from '../llm/context-window.js';
 import type { LlmMessage } from '../llm/types.js';
 import type { ToolCatalogEntry } from '../tools/registry.js';
+import { skillsSection } from '../skills/index.js';
 
 export interface PlanningContextInput {
   settings: UserSettings;
@@ -73,6 +74,7 @@ export function plannerSystemPrompt(input: PlanningContextInput): string {
           ...input.memories.map((m) => `- (${m.kind}) ${m.content}`),
         ]
       : []),
+    ...skillsSection(input.catalog),
     '',
     '## Tool catalog',
     JSON.stringify(input.catalog),
