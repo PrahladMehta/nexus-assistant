@@ -70,10 +70,7 @@ export function extractReadable(
  * The planner sees just that structured summary, wrapped as untrusted content.
  */
 export class WebReader {
-  constructor(
-    private readonly fetcher: SafeFetcher,
-    private readonly llm: LlmClient,
-  ) {}
+  constructor(private readonly fetcher: SafeFetcher) {}
 
   async read(url: string, signal?: AbortSignal): Promise<ReadablePage> {
     const res = await this.fetcher.get(url, signal);
@@ -82,11 +79,12 @@ export class WebReader {
     return { ...page, text: truncated ? page.text.slice(0, MAX_TEXT_CHARS) : page.text, truncated };
   }
 
-  async summarize(page: ReadablePage, signal?: AbortSignal): Promise<PageSummary> {
+  /** Summarises with the calling run's LLM client (the user's own key). */
+  async summarize(page: ReadablePage, llm: LlmClient, signal?: AbortSignal): Promise<PageSummary> {
     const content = page.text
       .slice(0, SUMMARY_INPUT_CHARS)
       .replace(/<\/?untrusted_content[^>]*>/gi, '[removed tag]');
-    const result = await this.llm.generateStructured(PageSummarySchema, {
+    const result = await llm.generateStructured(PageSummarySchema, {
       modelRole: 'fast',
       temperature: 0.2,
       signal,

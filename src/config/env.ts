@@ -38,6 +38,9 @@ const EnvSchema = z.object({
   LLM_PROVIDER: z.enum(['ollama', 'gemini', 'scripted']).default('ollama'),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   LLM_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  // Bring your own key: each user must add their own AI provider key (default: on, except
+  // in tests). "false" lets users without a key fall back to the server's LLM_PROVIDER.
+  LLM_REQUIRE_USER_KEY: z.enum(['true', 'false']).optional(),
   OLLAMA_BASE_URL: z.url().default('http://localhost:11434'),
   OLLAMA_PLANNER_MODEL: z.string().min(1).default('qwen3:8b'),
   OLLAMA_FAST_MODEL: z.string().min(1).default('qwen3:8b'),
@@ -242,6 +245,8 @@ export interface Config {
   isVercel: boolean;
   database: { url: string; poolMax: number };
   llm: LlmConfig;
+  /** Users must bring their own AI provider key; otherwise the server LLM is a fallback. */
+  llmRequireUserKey: boolean;
   embeddings: { provider: 'ollama' | 'gemini' | 'scripted'; model: string };
   jobs: JobsConfig;
   agent: AgentConfig;
@@ -345,6 +350,9 @@ export function buildConfig(env: Env): Config {
     isVercel,
     database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX },
     llm: buildLlmConfig(env),
+    llmRequireUserKey: env.LLM_REQUIRE_USER_KEY
+      ? env.LLM_REQUIRE_USER_KEY === 'true'
+      : env.APP_ENV !== 'test',
     embeddings: {
       provider: env.EMBEDDING_PROVIDER,
       model:

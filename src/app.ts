@@ -44,6 +44,9 @@ import { webhooksRoutes } from './modules/jobs/webhooks.routes.js';
 import { systemPingEventHandler, systemPingJobType } from './modules/jobs/system.handlers.js';
 import type { LlmClient } from './modules/agent/llm/client.js';
 import { createLlmClient } from './modules/agent/llm/factory.js';
+import type { LlmCallRecord } from './modules/agent/llm/types.js';
+import { LlmKeysService } from './modules/llm-keys/llm-keys.service.js';
+import { llmKeysRoutes } from './modules/llm-keys/llm-keys.routes.js';
 import { notionRoutes } from './modules/notion/notion.routes.js';
 import { ToolRegistry } from './modules/agent/tools/registry.js';
 import { conversationSearchTool, systemTimeTool } from './modules/agent/tools/builtin.js';
@@ -113,6 +116,7 @@ export interface Services {
   scheduledJobs: ScheduledJobsService;
   reconciler: ReconciliationService;
   llm: LlmClient;
+  llmKeys: LlmKeysService;
   tools: ToolRegistry;
   runner: AgentRunner;
   agent: AgentService;
@@ -182,14 +186,14 @@ export function buildServices(deps: AppDeps): Services {
     headers: obsCfg.otlpHeaders,
   });
   const langfuse = obsCfg.langfuse ? new LangfuseExporter(obsCfg.langfuse, logger) : null;
-  const llm =
-    deps.llm ??
-    createLlmClient(deps.config.llm, {
-      observer: (record) => {
-        logger.debug({ llm: record }, 'llm call');
-        langfuse?.llmCall(record);
-      },
-    });
+  const llmObserver = (record: LlmCallRecord) => {
+    // Failed attempts (429 rate limits, 5xx overloads, timeouts) are worth seeing at the
+    // default log level; successful calls stay at debug.
+    if (record.error) logger.warn({ llm: record }, `llm call failed (${record.error.kind})`);
+    else logger.debug({ llm: record }, 'llm call');
+    langfuse?.llmCall(record);
+  };
+  const llm = deps.llm ?? createLlmClient(deps.config.llm, { observer: llmObserver });
 
   // Agent tools: each module registers its own; the harness never changes.
   const expenses = new ExpensesService(db, clock, settings);
@@ -210,6 +214,16 @@ export function buildServices(deps: AppDeps): Services {
   const box = new SecretBox(
     parseKeyring(deps.config.encryption.keys, deps.config.encryption.current),
   );
+  // Bring your own key: each user's runs use their own provider key (LangChain adapters).
+  const llmKeys = new LlmKeysService(db, clock, box, {
+    client: {
+      timeoutMs: deps.config.llm.timeoutMs,
+      maxRetries: deps.config.llm.maxRetries,
+      observer: llmObserver,
+    },
+    fallback: deps.config.llmRequireUserKey ? null : llm,
+    fetchFn: deps.fetchFn,
+  });
   const integrations = new IntegrationsService(db, clock, logger, box, {
     callbackBaseUrl: deps.config.integrations.callbackBaseUrl,
     allowedReturnOrigins: [...deps.config.corsOrigins, deps.config.publicBaseUrl].map(
@@ -225,7 +239,7 @@ export function buildServices(deps: AppDeps): Services {
     baseUrl: deps.config.integrations.notion?.apiBaseUrl ?? 'https://api.notion.com/v1',
     fetchFn: deps.fetchFn,
   });
-  const web = new WebReader(deps.webFetcher ?? new SafeFetcher(), llm);
+  const web = new WebReader(deps.webFetcher ?? new SafeFetcher());
   for (const tool of notionTools) tools.register(tool);
   tools.register(webReadTool);
 
@@ -311,7 +325,7 @@ export function buildServices(deps: AppDeps): Services {
     db,
     clock,
     logger,
-    llm,
+    llmFor: (userId) => llmKeys.clientFor(userId),
     registry: tools,
     settings,
     conversations,
@@ -360,6 +374,7 @@ export function buildServices(deps: AppDeps): Services {
     scheduledJobs,
     reconciler,
     llm,
+    llmKeys,
     tools,
     runner,
     agent,
@@ -533,6 +548,7 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
     '/notion',
     notionRoutes({ notion: services.notion, integrations: services.integrations, guards }),
   );
+  api.use('/llm-keys', llmKeysRoutes({ llmKeys: services.llmKeys, guards }));
   api.use('/memories', memoryRoutes({ memory: services.memory, guards }));
   const digestRouter = express.Router();
   digestRouter.use(...guards);

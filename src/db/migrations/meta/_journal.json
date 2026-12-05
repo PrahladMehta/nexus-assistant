@@ -78,6 +78,13 @@
       "when": 1795321985238,
       "tag": "0010_memory_knowledge",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796500127557,
+      "tag": "0011_llm_keys",
+      "breakpoints": true
     }
   ]
 }

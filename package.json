@@ -27,6 +27,10 @@
     "e2e": "tsx scripts/e2e-smoke.ts"
   },
   "dependencies": {
+    "@langchain/anthropic": "^1.6.7",
+    "@langchain/core": "^1.5.2",
+    "@langchain/google-genai": "^2.3.8",
+    "@langchain/openai": "^1.8.6",
     "@mozilla/readability": "^0.6.0",
     "@node-rs/argon2": "^2.2.2",
     "@opentelemetry/api": "^1.9.1",

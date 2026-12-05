@@ -203,7 +203,7 @@ export const notionSaveUrlTool: ToolDefinition<typeof SaveInput, typeof SaveOut>
     const page = await ctx.services.web.read(args.url, ctx.signal).catch(webError);
     if (!page.text)
       throw new ToolError('non_retryable', 'WEB_EMPTY', 'The page has no readable text');
-    const summary = await ctx.services.web.summarize(page, ctx.signal);
+    const summary = await ctx.services.web.summarize(page, ctx.llm, ctx.signal);
     const content = [
       `Source: ${page.url}`,
       args.note ? `\n> ${args.note.replace(/\n/g, ' ')}` : '',
@@ -264,7 +264,7 @@ export const webReadTool: ToolDefinition<typeof WebInput, typeof WebOut> = {
     const page = await ctx.services.web.read(url, ctx.signal).catch(webError);
     if (!page.text)
       throw new ToolError('non_retryable', 'WEB_EMPTY', 'The page has no readable text');
-    const summary = await ctx.services.web.summarize(page, ctx.signal);
+    const summary = await ctx.services.web.summarize(page, ctx.llm, ctx.signal);
     return {
       url: page.url,
       title: summary.title,

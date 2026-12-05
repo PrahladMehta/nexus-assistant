@@ -41,7 +41,9 @@ import {
   type ToolServices,
 } from './tools/types.js';
 import { AppError } from '../../core/errors/app-error.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { withObs } from '../../core/observability/context.js';
+import { LlmKeyRequiredError } from '../llm-keys/llm-keys.service.js';
 import { withSpan } from '../../core/observability/tracing.js';
 import { emitRunEvent, hasRunEventSink } from './run-events.js';
 import { messageStreamer } from './llm/json-stream.js';
@@ -82,7 +84,8 @@ export interface AgentRunnerDeps {
   db: Database;
   clock: Clock;
   logger: Logger;
-  llm: LlmClient;
+  /** The LLM client for a user's runs (their own key, or the server's when optional). */
+  llmFor: (userId: string) => Promise<LlmClient>;
   registry: ToolRegistry;
   settings: SettingsService;
   conversations: ConversationsService;
@@ -101,8 +104,17 @@ export interface AgentRunnerDeps {
  * → observe → re-plan (bounded) → verify → respond. State is persisted after every
  * transition, so any invocation can pick up where the last one stopped.
  */
+/** The LLM client of the run being driven (resolved once per drive from the run's owner). */
+const runLlm = new AsyncLocalStorage<LlmClient>();
+
 export class AgentRunner {
   constructor(private readonly d: AgentRunnerDeps) {}
+
+  private get llm(): LlmClient {
+    const client = runLlm.getStore();
+    if (!client) throw new Error('LLM client used outside an agent run');
+    return client;
+  }
 
   private get repo() {
     return new AgentRepository(this.d.db);
@@ -188,6 +200,35 @@ export class AgentRunner {
       return { runId, status: 'failed', drove: true };
     }
 
+    let llm: LlmClient;
+    try {
+      llm = await this.d.llmFor(run.userId);
+    } catch (err) {
+      const needsKey = err instanceof LlmKeyRequiredError;
+      if (!needsKey) this.d.logger.error({ err, runId }, 'could not resolve the LLM client');
+      await this.finalize(run, owner, startedMs, settings, {
+        status: 'failed',
+        error: {
+          code: needsKey ? 'LLM_KEY_REQUIRED' : 'INTERNAL',
+          message: (err as Error).message.slice(0, 500),
+        },
+        message: needsKey
+          ? 'I need your own AI provider API key before I can help. Add one in Settings → AI provider (Anthropic, OpenAI or Google Gemini), then ask again.'
+          : 'Sorry — something went wrong on my side while handling that.',
+      });
+      return { runId, status: 'failed', drove: true };
+    }
+    return runLlm.run(llm, () => this.driveWithLlm(run, owner, settings, startedMs, budgetMs));
+  }
+
+  private async driveWithLlm(
+    run: AgentRunRow,
+    owner: string,
+    settings: UserSettings,
+    startedMs: number,
+    budgetMs: number,
+  ): Promise<DriveOutcome> {
+    const runId = run.id;
     try {
       const status = await this.loop(run.id, owner, settings, startedMs, budgetMs);
       return { runId, status, drove: true };
@@ -366,7 +407,7 @@ export class AgentRunner {
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt > 0) stream?.onRestart();
-      const result: LlmResult<Plan> = await this.d.llm.generateStructured(PlanSchema, {
+      const result: LlmResult<Plan> = await this.llm.generateStructured(PlanSchema, {
         modelRole: 'planner',
         stream,
         temperature: 0.1,
@@ -965,7 +1006,7 @@ export class AgentRunner {
       settings,
       services: this.d.toolServices,
       requestContext: { requestId: `run:${run.id}`, ip: null, userAgent: null },
-      llm: this.d.llm,
+      llm: this.llm,
     };
   }
 
@@ -1006,7 +1047,7 @@ export class AgentRunner {
     const stream = this.replyStream(run.id);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt > 0) stream?.onRestart();
-      const res = await this.d.llm.generateStructured(ResponseSchema, {
+      const res = await this.llm.generateStructured(ResponseSchema, {
         modelRole: 'fast',
         stream,
         temperature: 0.3,
