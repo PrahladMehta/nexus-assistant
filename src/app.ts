@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import express, { type Express, type Request, type RequestHandler } from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -559,6 +560,11 @@ export function buildApplication(deps: AppDeps): { app: Express; services: Servi
   api.use('/digest', digestRouter);
 
   app.use('/api', api);
+
+  // Chat UI: static files from /public (same origin, so the session cookie and origin
+  // check apply unchanged). On Vercel the CDN serves /public directly.
+  app.use(express.static(fileURLToPath(new URL('../public', import.meta.url)), { maxAge: 0 }));
+
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
 
