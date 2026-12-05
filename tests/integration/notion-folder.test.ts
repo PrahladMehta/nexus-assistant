@@ -71,12 +71,14 @@ describe('Notion from the UI: the Jarvis folder', () => {
     page('11111111-1111-4111-8111-111111111111', 'Diary');
     await connect();
     expect((await notionView()).settings).toEqual({});
+    // Start each call only when it is awaited: a rejected promise left waiting in an array
+    // is reported by Node as an unhandled rejection.
     for (const attempt of [
-      ctx.services.notion.search(userId, '', 10),
-      ctx.services.notion.createPage(userId, { title: 'x' }),
-      ctx.services.notion.readPage(userId, '11111111-1111-4111-8111-111111111111', 100),
+      () => ctx.services.notion.search(userId, '', 10),
+      () => ctx.services.notion.createPage(userId, { title: 'x' }),
+      () => ctx.services.notion.readPage(userId, '11111111-1111-4111-8111-111111111111', 100),
     ]) {
-      await expect(attempt).rejects.toMatchObject({ code: 'NOTION_NO_WORKSPACE_PAGE' });
+      await expect(attempt()).rejects.toMatchObject({ code: 'NOTION_NO_WORKSPACE_PAGE' });
     }
     expect(notion.requests.filter((r) => r.path.startsWith('/search'))).toEqual([]);
   });
